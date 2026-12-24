@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Todo</string>
+
+    <string name="catalog_title">Design system</string>
+    <string name="catalog_subtitle">Phase 0 · tokens and components</string>
+    <string name="catalog_section_typography">Typography</string>
+    <string name="catalog_section_buttons">Buttons</string>
+    <string name="catalog_section_inputs">Inputs</string>
+    <string name="catalog_section_badges">Priority and status</string>
+    <string name="catalog_section_tasks">Task rows</string>
+    <string name="catalog_section_states">Empty and error states</string>
+    <string name="catalog_section_offline">Connectivity</string>
+
+    <string name="catalog_open_tasks">Open tasks</string>
+    <string name="catalog_due_today">Due today</string>
+    <string name="catalog_overdue">Overdue</string>
+    <string name="catalog_completed_week">Done this week</string>
+    <string name="catalog_supporting_up">+3 since yesterday</string>
+
+    <string name="catalog_typography_heading">Design for focus</string>
+    <string name="catalog_typography_body">Tasks should read in one glance and be editable in one tap. Text uses a 4-step scale with generous line height.</string>
+    <string name="catalog_typography_label">LABEL · SECTION</string>
+
+    <string name="catalog_primary_action">Add task</string>
+    <string name="catalog_saving">Saving</string>
+    <string name="catalog_tonal_action">Snooze</string>
+    <string name="catalog_outlined_action">Filter</string>
+    <string name="catalog_text_action">Cancel</string>
+
+    <string name="catalog_field_label">Task title</string>
+    <string name="catalog_field_placeholder">What needs doing?</string>
+    <string name="catalog_field_support">Keep it short and actionable.</string>
+    <string name="catalog_field_error">A title is required.</string>
+
+    <string name="catalog_empty_title">Nothing scheduled</string>
+    <string name="catalog_empty_message">Tasks with a due date appear here in order of urgency.</string>
+    <string name="catalog_error_title">Could not load tasks</string>
+    <string name="catalog_error_message">We could not reach the server. Your local changes are safe.</string>
+    <string name="catalog_offline_toggle">Show offline banner</string>
+    <string name="catalog_fab_message">Task composer arrives in Phase 2</string>
+</resources>

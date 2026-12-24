@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="todo_retry">Retry</string>
+    <string name="todo_dismiss">Dismiss</string>
+    <string name="todo_loading">Loading</string>
+    <string name="todo_action_add_task">Add task</string>
+    <string name="todo_action_edit_task">Edit task</string>
+    <string name="todo_action_complete_task">Mark task complete</string>
+    <string name="todo_action_reopen_task">Mark task incomplete</string>
+    <string name="todo_action_clear_search">Clear search</string>
+    <string name="todo_action_snooze">Snooze</string>
+
+    <string name="todo_priority_label">Priority: %1$s</string>
+    <string name="todo_priority_none">No priority</string>
+    <string name="todo_priority_low">Low priority</string>
+    <string name="todo_priority_medium">Medium priority</string>
+    <string name="todo_priority_high">High priority</string>
+    <string name="todo_priority_urgent">Urgent</string>
+
+    <string name="todo_status_open">Open</string>
+    <string name="todo_status_done">Done</string>
+    <string name="todo_status_overdue">Overdue</string>
+    <string name="todo_status_archived">Archived</string>
+
+    <string name="todo_due_today">Today, %1$s</string>
+    <string name="todo_due_tomorrow">Tomorrow, %1$s</string>
+    <string name="todo_due_yesterday">Yesterday, %1$s</string>
+    <string name="todo_due_overdue">%1$s · %2$s</string>
+
+    <string name="todo_sync_synced">All changes synced</string>
+    <string name="todo_sync_pending">%1$d change(s) waiting to sync</string>
+    <string name="todo_sync_conflict">%1$d task(s) updated on another device</string>
+    <string name="todo_offline_message">You\'re offline. Changes are saved on this device and sync when you reconnect.</string>
+
+    <string name="todo_search_placeholder">Search tasks</string>
+    <string name="todo_search_hint">Search titles and notes</string>
+</resources>
