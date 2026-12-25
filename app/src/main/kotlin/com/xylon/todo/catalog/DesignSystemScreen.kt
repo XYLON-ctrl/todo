@@ -58,6 +58,7 @@ import com.xylon.todo.core.ui.theme.TodoIcons
 import com.xylon.todo.core.ui.theme.TodoTheme
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 
@@ -74,7 +75,7 @@ fun DesignSystemScreen(modifier: Modifier = Modifier) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val fabMessage = stringResource(R.string.catalog_fab_message)
-    val timeZone = remember { TimeZone.currentSystemDefault() }
+    val timeZone = remember { TimeZoneContext.System.currentTimeZone() }
     val now = remember { Instant.fromEpochMilliseconds(System.currentTimeMillis()) }
     val gutter = Modifier.padding(horizontal = spacing.screenGutter)
 

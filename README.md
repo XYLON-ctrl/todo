@@ -13,10 +13,10 @@ system. No product features are implemented yet; the app opens a design-system c
 | Language / UI | Kotlin 2.2.10, Jetpack Compose (Material 3) |
 | Build | AGP 9.5.3 (built-in Kotlin), Gradle 9.6.0, version catalog, convention plugins |
 | DI | Hilt (KSP) |
-| Local data | Room (SQLCipher decision pending, see below), DataStore for session/preferences |
+| Local data | Room (unencrypted, app-private sandbox), DataStore for preferences |
 | Remote | Supabase (Postgres + Row Level Security, Auth, Realtime, Edge Functions) |
 | Background | WorkManager (sync, reminders), AlarmManager for exact reminders |
-| Testing | JUnit4, kotlinx-coroutines-test, Turbine, Room in-memory, Robolectric, Compose UI tests, PIT mutation testing |
+| Testing | JUnit4, kotlinx-coroutines-test, Robolectric + Compose UI tests (wired); Turbine, Room in-memory, PIT (planned) |
 
 ## Modules
 
@@ -67,17 +67,15 @@ todo.supabase.anonKey=<anon key>
 | 4 | Categories, priorities, filtering and search | not started |
 | 5 | Due dates, reminders, notification permissions | not started |
 | 6 | Dashboard statistics | not started |
-| 7 | Hardening: encryption, RLS verification, perf, release build | not started |
+| 7 | Hardening: RLS verification, perf, release build, security review | not started |
 
 Architecture, database schema, security model, and testing strategy live in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Notes
 
-- **SQLCipher** (encrypted Room) is not wired yet. Decision deferred to Phase 7 so it is made
-  against real data sizes and migration cost: SQLCipher adds ~3 MB, slows open/migration, and
-  requires a key-management path through the Android Keystore. Because tasks can contain
-  sensitive notes, the plan is to enable it unless the user opts out.
-- AGP 9 compiles Kotlin itself: do **not** apply `org.jetbrains.kotlin.android`. KGP/KSP
-  versions must match AGP's runtime KGP (2.2.10 / 2.2.10-2.0.2). KSP still registers generated
-  sources through `kotlin.sourceSets`, hence `android.disallowKotlinSourceSets=false`.
+- **Encryption at rest (decided):** no SQLCipher in v1. Task data relies on the Android
+  application sandbox (`allowBackup=false`, data-extraction rules exclude app data). The
+  Supabase refresh token is the only secret worth encrypting, and it is protected with the
+  Android Keystore rather than by encrypting the whole database. Revisit SQLCipher only if a
+  requirement for data-at-rest encryption of task content appears.

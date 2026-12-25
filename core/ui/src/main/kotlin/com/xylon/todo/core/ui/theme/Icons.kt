@@ -1,7 +1,7 @@
 package com.xylon.todo.core.ui.theme
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -23,7 +23,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.TrendingUp
+import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material.icons.rounded.Add
@@ -51,10 +51,10 @@ object TodoIcons {
     val Search: ImageVector = Icons.Outlined.Search
     val Filter: ImageVector = Icons.Outlined.FilterList
     val More: ImageVector = Icons.Outlined.MoreVert
-    val Back: ImageVector = Icons.Outlined.ArrowBack
+    val Back: ImageVector = Icons.AutoMirrored.Outlined.ArrowBack
     val Close: ImageVector = Icons.Outlined.Close
     val Refresh: ImageVector = Icons.Outlined.Refresh
-    val Trend: ImageVector = Icons.Outlined.TrendingUp
+    val Trend: ImageVector = Icons.AutoMirrored.Outlined.TrendingUp
     val Offline: ImageVector = Icons.Outlined.WifiOff
     val Error: ImageVector = Icons.Outlined.ErrorOutline
     val Warning: ImageVector = Icons.Outlined.WarningAmber

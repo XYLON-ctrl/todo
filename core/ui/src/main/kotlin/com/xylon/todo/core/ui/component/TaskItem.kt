@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -45,7 +46,6 @@ import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.util.Locale
 
 /**
  * Completion control with a 48dp hit target and a checkbox role, so TalkBack announces
@@ -192,11 +192,12 @@ fun DueLabel(
 
     val timeText = java.time.LocalTime.of(dueLocal.hour, dueLocal.minute)
         .format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+    val locale = LocalConfiguration.current.locales[0]
     val dateText = java.time.LocalDate.of(
         dueLocal.year,
         dueLocal.month.ordinal + 1,
         dueLocal.day,
-    ).format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault()))
+    ).format(DateTimeFormatter.ofPattern("EEE, MMM d", locale))
 
     val text = when {
         overdue -> stringResource(R.string.todo_due_overdue, dateText, timeText)

@@ -4,11 +4,25 @@ Repository notes for future sessions. Keep this file short and factual.
 
 ## Build environment (this sandbox)
 
-- JDK 17: `$HOME/tools/jdk-17.0.21.1+2` (`export JAVA_HOME=...`, required).
-- Android SDK: `$HOME/android-sdk` (`export ANDROID_HOME=$HOME/android-sdk ANDROID_SDK_ROOT=$HOME/android-sdk`).
-- Platform needed: `platforms;android-37.2` (Compose 1.13 requires compileSdk 37.1+).
+The sandbox may be reprovisioned without a JDK or Android SDK. If `java` is missing, install:
+
+```bash
+# JDK 17 (Debian trixie only ships JDK 21; AGP needs a 17 toolchain)
+curl -sL -o /tmp/jdk17.tgz https://corretto.aws/downloads/latest/amazon-corretto-17-x64-linux-jdk.tar.gz
+mkdir -p ~/tools && tar xzf /tmp/jdk17.tgz -C ~/tools
+export JAVA_HOME=$(ls -d ~/tools/amazon-corretto-17*/ | head -1)
+
+# Android SDK
+curl -sL -o /tmp/cmdline.zip https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip
+mkdir -p ~/android-sdk/cmdline-tools && unzip -q /tmp/cmdline.zip -d /tmp/ce && mv /tmp/ce/cmdline-tools ~/android-sdk/cmdline-tools/latest
+yes | ~/android-sdk/cmdline-tools/latest/bin/sdkmanager --licenses
+~/android-sdk/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-37.2" "build-tools;37.0.0"
+export ANDROID_HOME=$HOME/android-sdk ANDROID_SDK_ROOT=$HOME/android-sdk
+```
+
+- `local.properties` (`sdk.dir=...`) is git-ignored and created as needed.
 - No `/dev/kvm`, so no emulator and no instrumented tests here. JVM/Robolectric tests only.
-- Use `./gradlew` (wrapper committed) or `~/tools/gradle-9.6.0/bin/gradle`.
+- Use `./gradlew` (wrapper committed); it downloads Gradle 9.6.0 on first run.
 
 Useful commands:
 
@@ -16,7 +30,8 @@ Useful commands:
 ./gradlew :app:assembleDevDebug
 ./gradlew :app:lintDevDebug
 ./gradlew :core:common:test :core:model:test
-./gradlew :core:ui:testDebugUnitTest
+./gradlew :app:testDevDebugUnitTest   # Robolectric Compose tests
+./gradlew test lint                   # everything
 ```
 
 ## Toolchain constraints (important)
@@ -29,6 +44,9 @@ Useful commands:
   `android.sourceSets`.
 - `compileSdk = 37`, `compileSdkMinor = 2` (see `AndroidConfig.kt`); latest AndroidX AARs
   refuse to be consumed below that.
+- Hilt 2.61 depends on `kotlin-stdlib` 2.3.21, so the app runtime resolves stdlib 2.3.21 while
+  the compiler stays at KGP 2.2.10. Compiles clean today; raise `kotlin`/`ksp` together if
+  metadata warnings ever appear.
 
 ## Code conventions
 
@@ -37,6 +55,8 @@ Useful commands:
   tests.
 - `kotlin.time.Instant` is used (not `kotlinx.datetime.Instant`); JVM modules opt in via
   `-opt-in=kotlin.time.ExperimentalTime`, Android files use `@file:OptIn(...)`.
+- Compose tests use `androidx.compose.ui.test.junit4.v2.createComposeRule` (the non-v2 rule is
+  deprecated in Compose 1.13) with `@Config(sdk = [34])` under Robolectric.
 - UI strings live in resources (`core/ui/src/main/res/values/strings.xml`,
   `app/src/main/res/values/strings.xml`), never inline in composables.
 - Design tokens come from `TodoTheme` (`colors`, `spacing`, `motion`, `typography`); no literal

@@ -47,7 +47,7 @@ Principles:
 
 | Module | Contents | Constraints |
 | --- | --- | --- |
-| `core:common` | `TodoResult`, `AppError`, error mapping, dispatcher qualifiers | Pure JVM, no Android |
+| `core:common` | `TodoResult`, `AppError`, error mapping | Pure JVM, no Android |
 | `core:model` | `Task`, `Category`, `Priority`, `TaskStatus`, `TaskFilter`, time helpers | Pure JVM, immutable data classes |
 | `core:ui` | `TodoTheme` (color, type, spacing, shape, elevation, motion), components, state views | No business logic, no ViewModels |
 | `app` | Navigation, ViewModels, repositories, Room, Supabase clients, workers, DI | The only module that knows Android + network |
@@ -144,7 +144,7 @@ Field-level last-write-wins is tempting but loses data. Chosen rule:
 | Credential theft | Supabase Auth issues short-lived JWTs; refresh token stored in `EncryptedSharedPreferences`/Keystore-backed storage, never in plain DataStore or logs. |
 | Token leakage in transit | HTTPS only; `network_security_config` blocks cleartext; certificate validation is left to the platform (no custom trust anchors). |
 | Unauthorized data access | RLS on every table (`user_id = auth.uid()`), anon key only in the app; no service-role key on device. |
-| Local data at rest | App-private storage; SQLCipher planned (Phase 7). `allowBackup=false` + data-extraction rules exclude app data from cloud backup and device transfer. |
+| Local data at rest | App-private storage only: no SQLCipher in v1 (decided). `allowBackup=false` + data-extraction rules exclude app data from cloud backup and device transfer. The refresh token is stored Keystore-backed, not in plain DataStore. |
 | Injection | Supabase client uses parameterised queries; no string-built SQL. |
 | Input abuse | Client validation (length, enum ranges) mirrored by DB `check` constraints. |
 | Sensitive logging | Release builds strip logs; errors are mapped to `AppError` categories without payloads or tokens. |
@@ -179,7 +179,9 @@ network faked at the client boundary, not inside repositories. Coverage targets:
 
 ## 9. Deferred decisions
 
-1. **SQLCipher** for Room — Phase 7, pending measurement; default plan is to enable it.
+1. ~~**SQLCipher** for Room~~ — decided against for v1: the app sandbox plus Keystore-backed
+   token storage is the threat-model-appropriate control. Reopen only if task content needs
+   data-at-rest encryption beyond the sandbox.
 2. **Multi-account switching** — schema supports it (`user_id`), UI does not.
 3. **Sharing/collaboration** — would need a membership table and RLS redesign; explicitly out.
 4. **Web client** — none planned; API is consumed only by the app for now.
