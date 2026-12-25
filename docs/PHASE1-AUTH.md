@@ -9,21 +9,21 @@ In: email + password registration, login, logout, Supabase Auth integration, Key
 session persistence, authentication state management, loading/error/success states,
 authentication UI, input validation, tests.
 
-Out: password reset (Phase 1.5), OAuth providers, magic links/OTP, MFA, biometric app lock,
-multi-account switching, deep-link confirmation handling.
+Out: password reset (Phase 1.5), resend confirmation email (Phase 1.5), OAuth providers, magic
+links/OTP, MFA, biometric app lock, multi-account switching, deep-link confirmation handling.
 
 ## Decisions
 
 | Topic | Decision |
 | --- | --- |
-| Email confirmation | ON. Registration ends in a "check your inbox" state with a rate-limited resend. |
+| Email confirmation | ON. Registration ends in a "check your inbox" screen showing the address the mail went to. Resending the confirmation is **not implemented** — deferred to Phase 1.5, since a resend call is only useful with server-side rate limiting. |
 | Password reset | Deferred to Phase 1.5 (needs deep links and `PASSWORD_RECOVERY` handling). |
 | Display name | Optional registration field, stored in `profiles.display_name`. |
 | Supabase environment | Development project first. The app must run with fake repositories while credentials are absent. |
 | Encryption at rest | No SQLCipher in v1. Room stays unencrypted in the app sandbox; the refresh token is protected by the Android Keystore. |
 | Password limit | bcrypt's 72-**byte** UTF-8 limit, not 72 characters. |
 | Secure flow | Email/password only, so no redirect handling exists yet; PKCE is enabled the moment a flow needs redirects (`FlowType.PKCE` + scheme/host). |
-| `FLAG_SECURE` | Not applied globally. Scoped to authentication screens only. |
+| `FLAG_SECURE` | **Not implemented.** No window flags are set anywhere in the app: the single `MainActivity` calls `enableEdgeToEdge()` and nothing else, so screenshots and screen recording are allowed on every screen, auth screens included. Blocking capture on auth screens is an open item, not current behaviour. |
 
 ## Architecture
 
@@ -173,9 +173,6 @@ Slice 1 injected a `MemorySessionManager`; Slice 2 replaced that binding with
 | `AndroidKeystoreSessionKeyProviderTest` (5) | AES-256/GCM/no-padding/random IV spec, StrongBox never requested, no user-auth requirement, missing platform keystore surfaces as `Unavailable` and keeps a stored session |
 | `SupabaseErrorMapperTest` (11) | email_exists, invalid_credentials, email_not_confirmed, weak password, banned/disabled, rate limit, expired sessions, unknown codes by status, transport failures |
 
-Totals after Slice 3: `:app` 80, `:core:auth` 110, `:core:common` 10, `:core:model` 14 —
-214 unit tests across the variants run here, plus the prod release build and lint.
-
 Robolectric limitation: the SDK's Android platform setup (`setupPlatform`, deep-link handling)
 does not finish in a JVM test, so `awaitInitialization()` never leaves `Initializing` there.
 Session import is therefore exercised through the public `loadFromStorage`, which is the same
@@ -206,8 +203,13 @@ Design decisions worth knowing:
 * Field errors from `CredentialsValidator` are keys, never sentences. `AuthMessages` maps keys to
   resources, and unknown keys fall back to a neutral message, so a server error string can never
   reach the screen.
-* Passwords live in the ViewModel only for the duration of the request and are wiped on success.
-  `toString()` on both form states redacts them, so a stray log line cannot leak one.
+* Passwords are held in ViewModel memory only. They are never persisted, never written to logs
+  (`toString()` on both form states redacts them), and never passed through navigation: the only
+  route argument is the email address shown on the confirmation screen. Lifetime differs by
+  screen, because the two flows need different things on failure:
+  * **Registration** clears both password fields — and their visibility flags — on success.
+  * **Login** clears the password on success, and keeps it after a failed attempt so the user can
+    retry without retyping.
 * Navigation and snackbars are one-shot `Channel` events, so a configuration change cannot
   replay them.
 * `AuthViewModels` is a one-line seam over `hiltViewModel()`. Production injects Hilt; tests
@@ -230,10 +232,37 @@ Design decisions worth knowing:
 
 Known gaps, deliberate for this slice:
 
-* No **resend confirmation email** on the check-email screen; it needs a repository call and a
-  server-side rate limit, so it is scheduled with password reset in the next slice.
-* No password reset link yet (Phase 1.5, as agreed).
+* No **resend confirmation email** on the check-email screen; it is deferred to Phase 1.5 with
+  password reset, and needs a repository call plus server-side rate limiting.
+* No password reset link (Phase 1.5, as agreed).
+* `FLAG_SECURE` is not applied on any screen, so screenshots and screen recording are not
+  blocked (see Decisions).
 * Instrumented (device) tests remain out of scope while the sandbox has no emulator.
+
+## Test counts
+
+Read from the JUnit XML that `./gradlew test` writes under `build/test-results/**`, after Slice 3:
+
+| Module | Task | Tests | Classes |
+| --- | --- | --- | --- |
+| `:app` | `testDevDebugUnitTest` | 80 | 10 |
+| `:app` | `testProdDebugUnitTest` | 80 | 10 |
+| `:core:auth` | `testDebugUnitTest` | 110 | 11 |
+| `:core:common` | `test` | 10 | 2 |
+| `:core:model` | `test` | 14 | 2 |
+| **Test executions** | | **294** | |
+
+The `:app` suite holds 80 tests: 78 added in Slice 3 plus the 2 older `CatalogSmokeTest` cases.
+The two totals describe different things:
+
+* **294 test executions.** Gradle runs the app suite once per debug variant
+  (`testDevDebugUnitTest` and `testProdDebugUnitTest`), so those 80 tests are executed twice —
+  160 executions — plus 110 from `:core:auth` (only `testDebugUnitTest` exists as a task there),
+  10 from `:core:common` and 14 from `:core:model`.
+* **214 distinct tests.** The same app suite counted once: 80 + 110 + 10 + 14.
+
+Every execution passed (`failures = 0`, `errors = 0`). The prod release build and full lint are
+separate verification steps and are not included in these counts.
 
 ## Verification
 
