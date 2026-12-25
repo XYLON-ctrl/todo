@@ -17,9 +17,11 @@ datastore = "1.3.0"
 splashscreen = "1.2.0"
 biometric = "1.4.0"
 coroutines = "1.11.0"
-serializationJson = "1.13.0"
+# 1.12.0+ are built with Kotlin 2.4 metadata, unreadable by KGP 2.2.10.
+serializationJson = "1.11.0"
 datetime = "0.9.1"
-supabase = "3.9.0"
+# 3.6.0 is the last release built with Kotlin 2.3 metadata; KGP 2.2.10 (AGP built-in) reads up to 2.3.
+supabase = "3.6.0"
 ktor = "3.6.3"
 coil = "3.7.0"
 junit4 = "4.13.2"

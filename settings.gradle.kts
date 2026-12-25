@@ -18,6 +18,7 @@ dependencyResolutionManagement {
 rootProject.name = "todo"
 
 include(":app")
+include(":core:auth")
 include(":core:common")
 include(":core:model")
 include(":core:ui")

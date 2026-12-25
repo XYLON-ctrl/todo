@@ -3,8 +3,9 @@
 A native Android task manager: Kotlin, Jetpack Compose, MVVM, Supabase (Postgres + Auth),
 Room + WorkManager for offline-first operation.
 
-Current state: **Phase 0 complete** — build, module scaffolding, domain model, and the design
-system. No product features are implemented yet; the app opens a design-system catalog screen.
+Current state: **Phase 1 in progress** — authentication. Phase 0 delivered the build, module
+scaffolding, domain model and design system; the app still opens the design-system catalog until
+the auth screens land.
 
 ## Stack
 
@@ -25,6 +26,7 @@ app/                 Android application: navigation, screens, ViewModels, DI wi
 core/common/         Pure Kotlin: Result type, error model, error mapping, dispatchers
 core/model/          Pure Kotlin: Task, Category, Priority, filters, time helpers
 core/ui/             Design system: theme tokens, components, state views
+core/auth/           Supabase client, credentials, session storage, auth repository
 build-logic/         Convention plugins (android-app, android-library, compose, hilt, jvm)
 ```
 
@@ -43,16 +45,22 @@ export ANDROID_HOME=$HOME/android-sdk
 ./gradlew :app:assembleDevDebug        # debug APK (dev flavor)
 ./gradlew :app:lintDevDebug            # Android lint
 ./gradlew :core:common:test :core:model:test   # JVM unit tests
+./gradlew :core:auth:testDebugUnitTest      # auth unit tests
 ./gradlew test                         # all unit tests
 ```
 
-Supabase credentials are not committed. Provide them per machine:
+Supabase credentials are not committed. Provide them per machine, per flavor:
 
 ```properties
 # ~/.gradle/gradle.properties
-todo.supabase.url=https://<project>.supabase.co
-todo.supabase.anonKey=<anon key>
+todo.supabase.dev.url=https://<project>.supabase.co
+todo.supabase.dev.anonKey=<anon key>
+todo.supabase.prod.url=
+todo.supabase.prod.anonKey=
 ```
+
+Without credentials the app builds and runs in unconfigured mode. See
+[docs/SUPABASE-SETUP.md](docs/SUPABASE-SETUP.md).
 
 `local.properties` and `~/.gradle/gradle.properties` are git-ignored.
 
@@ -61,7 +69,7 @@ todo.supabase.anonKey=<anon key>
 | Phase | Scope | Status |
 | --- | --- | --- |
 | 0 | Toolchain, modules, domain model, design system | done |
-| 1 | Authentication (Supabase Auth, secure session, screens) | not started |
+| 1 | Authentication (Supabase Auth, secure session, screens) | in progress (slice 1) |
 | 2 | Tasks CRUD against Room, list/detail/composer UI | not started |
 | 3 | Cloud sync: pull/push, tombstones, conflict resolution | not started |
 | 4 | Categories, priorities, filtering and search | not started |
@@ -70,7 +78,9 @@ todo.supabase.anonKey=<anon key>
 | 7 | Hardening: RLS verification, perf, release build, security review | not started |
 
 Architecture, database schema, security model, and testing strategy live in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The authentication plan is in
+[docs/PHASE1-AUTH.md](docs/PHASE1-AUTH.md), and Supabase provisioning in
+[docs/SUPABASE-SETUP.md](docs/SUPABASE-SETUP.md).
 
 ## Notes
 

@@ -50,10 +50,11 @@ Principles:
 | `core:common` | `TodoResult`, `AppError`, error mapping | Pure JVM, no Android |
 | `core:model` | `Task`, `Category`, `Priority`, `TaskStatus`, `TaskFilter`, time helpers | Pure JVM, immutable data classes |
 | `core:ui` | `TodoTheme` (color, type, spacing, shape, elevation, motion), components, state views | No business logic, no ViewModels |
-| `app` | Navigation, ViewModels, repositories, Room, Supabase clients, workers, DI | The only module that knows Android + network |
+| `core:auth` | Supabase client, credentials model, Keystore session storage, `AuthRepository`, auth error mapping | Owns every SDK type; `:app` sees only repositories |
+| `app` | Navigation, ViewModels, repositories, Room, workers, DI | The only module that knows Android + network |
 
-Future split (Phase 3+) if `app` grows: `core:database`, `core:network`, `feature:auth`,
-`feature:tasks`, `feature:dashboard`. Convention plugins make that split mechanical.
+`core:auth` is the first such split (Phase 1). Remaining future split: `core:database`,
+`core:network`, `feature:tasks`, `feature:dashboard`. Convention plugins make it mechanical.
 
 ## 4. Database schema (Postgres / Supabase)
 

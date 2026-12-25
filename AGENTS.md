@@ -44,13 +44,16 @@ Useful commands:
   `android.sourceSets`.
 - `compileSdk = 37`, `compileSdkMinor = 2` (see `AndroidConfig.kt`); latest AndroidX AARs
   refuse to be consumed below that.
+- `supabase-kt` is pinned to 3.6.0: 3.7.0+ ship Kotlin 2.4 metadata and KGP 2.2.10 refuses to
+  read it (`expected version is 2.2.0`). Do not bump it without bumping Kotlin first.
 - Hilt 2.61 depends on `kotlin-stdlib` 2.3.21, so the app runtime resolves stdlib 2.3.21 while
   the compiler stays at KGP 2.2.10. Compiles clean today; raise `kotlin`/`ksp` together if
   metadata warnings ever appear.
 
 ## Code conventions
 
-- Package root `com.xylon.todo`. Modules: `app`, `core:common`, `core:model`, `core:ui`.
+- Package root `com.xylon.todo`. Modules: `app`, `core:auth`, `core:common`, `core:model`,
+  `core:ui`. `core:auth` owns every Supabase type; `:app` must never import the SDK.
 - `core:common` and `core:model` must stay pure Kotlin (no Android imports) so they run as JVM
   tests.
 - `kotlin.time.Instant` is used (not `kotlinx.datetime.Instant`); JVM modules opt in via
@@ -64,6 +67,16 @@ Useful commands:
 - Accessibility is part of done: touch targets >= 48dp, `contentDescription` on icon-only
   actions, priority/status always encoded by text or icon as well as color, animations respect
   "remove animations".
+
+## Supabase client gotchas
+
+- The SDK defaults (`SettingsSessionManager`, `SettingsCodeVerifierCache`) need an Android
+  `Context`, so a plain JVM test that creates a client must inject a `SessionManager` and a
+  `CodeVerifierCache`; otherwise creation throws `Failed to create default settings`.
+- `install(Auth)` logs through the client's `defaultLoggingFactory`, so tests that build a
+  client need a silent `LogSink` (`android.util.Log` is not mocked in unit tests).
+- Session storage is memory-only until the Keystore manager lands. Never re-enable the SDK
+  default: it writes the refresh token to plain `SharedPreferences`.
 
 ## Process
 
