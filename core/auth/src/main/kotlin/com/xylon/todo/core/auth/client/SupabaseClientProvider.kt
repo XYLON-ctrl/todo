@@ -7,22 +7,29 @@ import javax.inject.Singleton
 
 /**
  * Lazily creates the Supabase client on first use, and only when credentials exist. Callers
- * check [isConfigured] first and fall back to fake repositories otherwise.
+ * check [isConfigured] first and fall back to the unconfigured repository otherwise.
  */
 @Singleton
-class SupabaseClientProvider @Inject constructor(
-    private val environment: SupabaseEnvironment,
-    private val factory: SupabaseClientFactory,
+class SupabaseClientProvider private constructor(
+    private val clientSource: () -> SupabaseClient?,
+    val isConfigured: Boolean,
 ) {
 
-    val isConfigured: Boolean = environment.isConfigured
+    @Inject
+    constructor(
+        environment: SupabaseEnvironment,
+        factory: SupabaseClientFactory,
+    ) : this(
+        clientSource = {
+            (environment as? SupabaseEnvironment.Configured)?.let { factory.create(it.config) }
+        },
+        isConfigured = environment.isConfigured,
+    )
 
-    private val client: SupabaseClient? by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        when (environment) {
-            is SupabaseEnvironment.Configured -> factory.create(environment.config)
-            SupabaseEnvironment.Unconfigured -> null
-        }
-    }
+    /** Binds an already-built client; used by tests and previews. */
+    internal constructor(client: SupabaseClient) : this(clientSource = { client }, isConfigured = true)
+
+    private val client: SupabaseClient? by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { clientSource() }
 
     internal fun clientOrNull(): SupabaseClient? = client
 

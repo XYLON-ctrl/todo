@@ -32,8 +32,13 @@ core:auth (Android library, Hilt)
     SupabaseConfig / SupabaseEnvironment   credentials + unconfigured fallback
     SupabaseClientFactory                  single client, Auth plugin installed
     RedactingLoggingProcessor              strips tokens, emails, secrets from SDK logs
-    SessionManager (Keystore, Slice 2)     encrypted refresh-token storage
-    AuthRepository (Slice 2)               SessionStatus -> AuthState, error mapping
+    session/KeystoreSessionManager         SessionManager over encrypted storage
+    session/EncryptedSessionStore          AES-GCM blob in DataStore, fail-closed reads
+    crypto/AesGcmSessionCipher             AES-256-GCM, fresh IV per write
+    crypto/AndroidKeystoreSessionKeyProvider  non-exportable AES key
+    auth/AuthRepository                    SessionStatus -> AuthState, sign in/up/out
+    auth/CredentialsValidator              email/password/metadata rules (bcrypt 72 bytes)
+    error/SupabaseErrorMapper              SDK + transport failures -> AppError
         ▲
      :app                                  AuthGate, screens, ViewModels, DI wiring
 ```
@@ -44,6 +49,25 @@ core:auth (Android library, Hilt)
   interface, which keeps feature code free of SDK types.
 - `AuthState` (`Initializing`, `Unauthenticated`, `Authenticated`, `SessionExpired`) is derived
   from the SDK's `sessionStatus` flow and is the single source of truth for navigation.
+
+## Session storage
+
+One preference (`session_blob`) holds `v1.<base64 iv>.<base64 ciphertext>`, written in a single
+DataStore `edit`, so a reader can never pair one session's IV with another's ciphertext.
+
+| Situation | Behaviour |
+| --- | --- |
+| No blob | `NoStoredSessionException`; SDK default `loadSessionOrNull` yields null |
+| Bad version, bad base64, wrong part count | Purged, treated as signed out |
+| Authentication tag mismatch (tampered/corrupt) | Ciphertext purged, treated as signed out |
+| Keystore key missing or invalidated | Key deleted, ciphertext purged, signed out |
+| DataStore file corrupt | `ReplaceFileCorruptionHandler` → empty preferences → signed out |
+
+The key is deliberately not deleted on a normal logout: the ciphertext is gone, so the key has
+nothing to decrypt, and keeping it avoids racing an in-flight token refresh.
+
+`KeystoreSessionManager` serialises every operation behind a `Mutex`. Without it a refresh
+landing after a logout could write the old session back.
 
 ## Security requirements
 
@@ -99,14 +123,31 @@ custom Keystore manager in Slice 2.
 | # | Scope | Status |
 | --- | --- | --- |
 | 1 | `core:auth` module, dependencies, client factory, DI, configuration handling, redacted logging | verified, awaiting review |
-| 2 | Keystore `SessionManager`, `AuthRepository`, `AuthState` mapping, error mapper, storage tests | not started |
+| 2 | Keystore `SessionManager`, `AuthRepository`, `AuthState` mapping, error mapper, storage tests | verified, awaiting review |
 | 3 | Auth UI (login, register, check-email, account), ViewModels, `AuthGate`, type-safe navigation | not started |
 | 4 | Supabase project docs, `profiles` migration, README/ARCHITECTURE updates | not started |
 | 5 | Hardening: lint on all variants, release build, coverage | not started |
 
-Slice 1 injects a `MemorySessionManager` and `MemoryCodeVerifierCache`, so the SDK never falls
-back to its plaintext `SharedPreferences` storage. Slice 2 replaces the session-manager binding
-with the Keystore implementation and adds the encryption tests.
+Slice 1 injected a `MemorySessionManager`; Slice 2 replaced that binding with
+`KeystoreSessionManager`, so the SDK still never falls back to its plaintext
+`SharedPreferences` storage, and the refresh token now survives process death.
+
+### Slice 2 test inventory (`:core:auth:testDebugUnitTest`, 93 tests)
+
+| Suite | Covers |
+| --- | --- |
+| `AesGcmSessionCipherTest` (10) | roundtrip, fresh IVs, no plaintext in ciphertext, corrupted ciphertext, truncated tag, swapped IV, wrong-length IV, foreign key, invalidated key |
+| `EncryptedSessionStoreTest` (10) | roundtrip, ciphertext-only on disk, missing blob, clear, invalid base64, wrong version, truncated blob, tampered ciphertext, foreign key, restore from copied bytes |
+| `KeystoreSessionManagerTest` (9) | save/load, dedicated "nothing stored" exception, logout cleanup, restore after restart, invalidated key purges, 24 concurrent saves, save-vs-logout race, concurrent reads/writes |
+| `SupabaseAuthRepositoryTest` (8) | real SDK against a MockEngine: sign-in persists + publishes the user, `invalid_credentials` → `Unauthorized`, invalid input sends no request, sign-up confirmation path, `display_name` metadata, sign-out clears storage, session restore on a fresh client, corrupt blob never trusted |
+| `CredentialsValidatorTest` (13) | email shapes, 72-byte UTF-8 ceiling (2-byte and 4-byte characters), 12-character floor, confirmation match, optional display name |
+| `AuthStateMapperTest` (7) | initializing, signed out, authenticated, session without user, blank display name, network and server refresh failures |
+| `SupabaseErrorMapperTest` (11) | email_exists, invalid_credentials, email_not_confirmed, weak password, banned/disabled, rate limit, expired sessions, unknown codes by status, transport failures |
+
+Robolectric limitation: the SDK's Android platform setup (`setupPlatform`, deep-link handling)
+does not finish in a JVM test, so `awaitInitialization()` never leaves `Initializing` there.
+Session import is therefore exercised through the public `loadFromStorage`, which is the same
+code path `init()` uses. The device-level flow stays in the manual checklist.
 
 ## Verification
 
@@ -117,4 +158,5 @@ with the Keystore implementation and adds the encryption tests.
 
 Instrumented tests are out of scope while the sandbox has no emulator; the live flow
 (register → confirm → login → process death → logout) is a manual check against the
-development Supabase project.
+development Supabase project. Keystore behaviour (hardware-backed key creation, invalidation on
+lock-screen change) can only be verified there.

@@ -75,8 +75,14 @@ Useful commands:
   `CodeVerifierCache`; otherwise creation throws `Failed to create default settings`.
 - `install(Auth)` logs through the client's `defaultLoggingFactory`, so tests that build a
   client need a silent `LogSink` (`android.util.Log` is not mocked in unit tests).
-- Session storage is memory-only until the Keystore manager lands. Never re-enable the SDK
-  default: it writes the refresh token to plain `SharedPreferences`.
+- Session storage is `KeystoreSessionManager` (AES-256-GCM key in the Keystore, one encrypted
+  blob in DataStore). Never re-enable the SDK default: it writes the refresh token to plain
+  `SharedPreferences`.
+- The SDK's Android `setupPlatform` never completes under Robolectric, so `awaitInitialization`
+  stays `Initializing` in JVM tests. Import a stored session with `Auth.loadFromStorage(false)`
+  instead; keep device-only verification in the manual checklist.
+- `java.util.Base64` is used for the blob (minSdk 26), not `android.util.Base64`, so the crypto
+  and storage tests run without Robolectric where possible.
 
 ## Process
 
