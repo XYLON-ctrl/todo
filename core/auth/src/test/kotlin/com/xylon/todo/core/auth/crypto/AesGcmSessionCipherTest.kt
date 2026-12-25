@@ -1,5 +1,6 @@
 package com.xylon.todo.core.auth.crypto
 
+import com.xylon.todo.core.auth.testing.SessionKeyFailure
 import com.xylon.todo.core.auth.testing.TestKeyProvider
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -90,7 +91,7 @@ class AesGcmSessionCipherTest {
 
     @Test
     fun `reports an invalidated key and discards it`() {
-        val keys = TestKeyProvider(invalidated = true)
+        val keys = TestKeyProvider(SessionKeyFailure.Invalidated)
         val cipher = AesGcmSessionCipher(keys)
 
         assertThrows(SessionCipherException.KeyInvalid::class.java) { cipher.encrypt(plaintext) }
@@ -101,10 +102,41 @@ class AesGcmSessionCipherTest {
     fun `reports an invalidated key on decryption and discards it`() {
         val keys = TestKeyProvider()
         val payload = AesGcmSessionCipher(keys).encrypt(plaintext)
-        val invalidatedKeys = TestKeyProvider(invalidated = true)
+        val invalidatedKeys = TestKeyProvider(SessionKeyFailure.Invalidated)
         val cipher = AesGcmSessionCipher(invalidatedKeys)
 
         assertThrows(SessionCipherException.KeyInvalid::class.java) { cipher.decrypt(payload) }
         assertEquals(1, invalidatedKeys.deleteCount)
+    }
+
+    @Test
+    fun `reports a busy keystore as unavailable and keeps the key`() {
+        val keys = TestKeyProvider(SessionKeyFailure.Busy)
+        val cipher = AesGcmSessionCipher(keys)
+
+        assertThrows(SessionCipherException.Unavailable::class.java) { cipher.encrypt(plaintext) }
+        assertEquals("a transient failure must not delete the key", 0, keys.deleteCount)
+    }
+
+    @Test
+    fun `reports an unusable provider as unavailable and keeps the key`() {
+        val keys = TestKeyProvider(SessionKeyFailure.KeyStoreUnavailable)
+        val payload = AesGcmSessionCipher(TestKeyProvider()).encrypt(plaintext)
+        val cipher = AesGcmSessionCipher(keys)
+
+        assertThrows(SessionCipherException.Unavailable::class.java) { cipher.decrypt(payload) }
+        assertEquals("a provider failure must not delete the key", 0, keys.deleteCount)
+    }
+
+    @Test
+    fun `a transient failure is not reported as a corrupt record`() {
+        val keys = TestKeyProvider(SessionKeyFailure.Busy)
+        val cipher = AesGcmSessionCipher(keys)
+        val payload = EncryptedPayload(iv = ByteArray(12) { 1 }, ciphertext = ByteArray(16) { 2 })
+
+        // The store purges on Integrity/KeyInvalid only; Unavailable must never reach that branch.
+        val failure = assertThrows(SessionCipherException::class.java) { cipher.decrypt(payload) }
+
+        assertTrue("busy keystore must be Unavailable, was $failure", failure is SessionCipherException.Unavailable)
     }
 }

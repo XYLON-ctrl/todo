@@ -83,6 +83,12 @@ Useful commands:
   instead; keep device-only verification in the manual checklist.
 - `java.util.Base64` is used for the blob (minSdk 26), not `android.util.Base64`, so the crypto
   and storage tests run without Robolectric where possible.
+- Robolectric has no `AndroidKeyStore` provider, so real key creation cannot be unit tested.
+  `TestKeyProvider` fakes the key with JCE AES; key-spec assertions cover the security
+  parameters. Anything that needs a hardware-backed key belongs in an instrumented test.
+- Session storage only destroys data it can prove dead (bad envelope, bad tag, unusable key,
+  unparsable session). I/O errors and a busy keystore throw `SessionStorageException` and keep
+  the ciphertext. Never "fix" a failing read by clearing the store.
 
 ## Process
 

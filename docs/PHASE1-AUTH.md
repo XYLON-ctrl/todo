@@ -55,19 +55,47 @@ core:auth (Android library, Hilt)
 One preference (`session_blob`) holds `v1.<base64 iv>.<base64 ciphertext>`, written in a single
 DataStore `edit`, so a reader can never pair one session's IV with another's ciphertext.
 
-| Situation | Behaviour |
-| --- | --- |
-| No blob | `NoStoredSessionException`; SDK default `loadSessionOrNull` yields null |
-| Bad version, bad base64, wrong part count | Purged, treated as signed out |
-| Authentication tag mismatch (tampered/corrupt) | Ciphertext purged, treated as signed out |
-| Keystore key missing or invalidated | Key deleted, ciphertext purged, signed out |
-| DataStore file corrupt | `ReplaceFileCorruptionHandler` → empty preferences → signed out |
+Failure handling is deliberately asymmetric: data that can never become readable again is
+destroyed, data that is only unreachable right now is kept. Destroying a valid session because
+the disk hiccuped would sign the user out for no reason; keeping provably dead data would repeat
+the same failure on every launch.
+
+| Situation | Kind | Behaviour |
+| --- | --- | --- |
+| No blob | absent | `NoStoredSessionException` / null, nothing purged |
+| Bad version, bad base64, wrong part count | dead | purge, signed out |
+| Authentication tag mismatch, truncated tag, bad IV length | dead (`Integrity`) | purge, signed out |
+| Key deleted, invalidated or unrecoverable | dead (`KeyInvalid`) | key dropped, purge, signed out |
+| Decrypts, but the plaintext is not a `UserSession` | dead | purge, signed out |
+| DataStore read or write fails (`IOException`) | transient | `SessionStorageException`, ciphertext kept |
+| Keystore busy, locked or provider missing | transient (`Unavailable`) | `SessionStorageException`, key and ciphertext kept |
+| Coroutine cancelled mid-operation | cancellation | `CancellationException` rethrown, nothing purged |
+| DataStore file corrupt | dead (structural) | `ReplaceFileCorruptionHandler` → empty preferences → signed out |
+
+A transient failure surfaces as "signed out for this launch": `loadSessionOrNull` returns null
+while the ciphertext stays on disk, so the next launch restores the session once the disk or the
+keystore cooperates. `loadSessionOrNull` is overridden because the SDK default catches every
+`Exception`, which on the JVM includes `CancellationException`.
 
 The key is deliberately not deleted on a normal logout: the ciphertext is gone, so the key has
 nothing to decrypt, and keeping it avoids racing an in-flight token refresh.
 
 `KeystoreSessionManager` serialises every operation behind a `Mutex`. Without it a refresh
 landing after a logout could write the old session back.
+
+### Keystore backing and StrongBox
+
+The session key requests nothing optional: no `setIsStrongBoxBacked`, no
+`setUserAuthenticationRequired`, no attestation. StrongBox is separate hardware that most devices
+do not have and requesting it makes key generation fail there; without the flag the platform uses
+a TEE-backed key where one exists and software-backed Keystore otherwise, so one code path runs
+on every device from API 26 up. Not requiring user authentication keeps the session restorable
+before the first unlock after a reboot.
+
+The key spec (AES-256, GCM, no padding, randomised IVs required, no StrongBox, no user auth) is
+asserted in `AndroidKeystoreSessionKeyProviderTest`. The JVM has no `AndroidKeyStore` provider,
+so key material itself is covered with a JCE-backed fake; the real keystore needs an
+instrumented test on a device.
 
 ## Security requirements
 
@@ -132,16 +160,17 @@ Slice 1 injected a `MemorySessionManager`; Slice 2 replaced that binding with
 `KeystoreSessionManager`, so the SDK still never falls back to its plaintext
 `SharedPreferences` storage, and the refresh token now survives process death.
 
-### Slice 2 test inventory (`:core:auth:testDebugUnitTest`, 93 tests)
+### Slice 2 test inventory (`:core:auth:testDebugUnitTest`, 110 tests)
 
 | Suite | Covers |
 | --- | --- |
-| `AesGcmSessionCipherTest` (10) | roundtrip, fresh IVs, no plaintext in ciphertext, corrupted ciphertext, truncated tag, swapped IV, wrong-length IV, foreign key, invalidated key |
-| `EncryptedSessionStoreTest` (10) | roundtrip, ciphertext-only on disk, missing blob, clear, invalid base64, wrong version, truncated blob, tampered ciphertext, foreign key, restore from copied bytes |
-| `KeystoreSessionManagerTest` (9) | save/load, dedicated "nothing stored" exception, logout cleanup, restore after restart, invalidated key purges, 24 concurrent saves, save-vs-logout race, concurrent reads/writes |
+| `AesGcmSessionCipherTest` (13) | roundtrip, fresh IVs, no plaintext in ciphertext, corrupted ciphertext, truncated tag, swapped IV, wrong-length IV, foreign key, invalidated key (key dropped), busy keystore and missing provider (key kept, `Unavailable` not `Integrity`) |
+| `EncryptedSessionStoreTest` (16) | roundtrip, ciphertext-only on disk, missing blob, clear, invalid base64, wrong version, truncated blob, tampered ciphertext, foreign key, restore from copied bytes, decryptable-but-not-a-session payload purged, unreadable disk keeps the record, failed write keeps the previous record, busy keystore keeps record and key, missing provider keeps the record, cancellation purges nothing |
+| `KeystoreSessionManagerTest` (12) | save/load, dedicated "nothing stored" exception, logout cleanup, restore after restart, invalidated key purges, 24 concurrent saves, save-vs-logout race, concurrent reads/writes, disk failure keeps the session, failed refresh keeps the old session, cancellation is not reported as "no session" |
 | `SupabaseAuthRepositoryTest` (8) | real SDK against a MockEngine: sign-in persists + publishes the user, `invalid_credentials` → `Unauthorized`, invalid input sends no request, sign-up confirmation path, `display_name` metadata, sign-out clears storage, session restore on a fresh client, corrupt blob never trusted |
 | `CredentialsValidatorTest` (13) | email shapes, 72-byte UTF-8 ceiling (2-byte and 4-byte characters), 12-character floor, confirmation match, optional display name |
 | `AuthStateMapperTest` (7) | initializing, signed out, authenticated, session without user, blank display name, network and server refresh failures |
+| `AndroidKeystoreSessionKeyProviderTest` (5) | AES-256/GCM/no-padding/random IV spec, StrongBox never requested, no user-auth requirement, missing platform keystore surfaces as `Unavailable` and keeps a stored session |
 | `SupabaseErrorMapperTest` (11) | email_exists, invalid_credentials, email_not_confirmed, weak password, banned/disabled, rate limit, expired sessions, unknown codes by status, transport failures |
 
 Robolectric limitation: the SDK's Android platform setup (`setupPlatform`, deep-link handling)

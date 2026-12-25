@@ -5,6 +5,7 @@ package com.xylon.todo.core.auth.session
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import com.xylon.todo.core.auth.crypto.AesGcmSessionCipher
+import com.xylon.todo.core.auth.testing.SessionKeyFailure
 import com.xylon.todo.core.auth.testing.TestKeyProvider
 import com.xylon.todo.core.auth.testing.testSession
 import io.github.jan.supabase.auth.user.UserSession
@@ -13,7 +14,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -89,7 +92,7 @@ class KeystoreSessionManagerTest {
     @Test
     fun `an invalidated key fails closed and purges the session`() = runBlocking {
         manager.saveSession(testSession())
-        val invalidatedKeys = TestKeyProvider(invalidated = true)
+        val invalidatedKeys = TestKeyProvider(SessionKeyFailure.Invalidated)
         val managerWithInvalidKey = KeystoreSessionManager(
             EncryptedSessionStore(dataStore, AesGcmSessionCipher(invalidatedKeys)),
         )
@@ -105,7 +108,7 @@ class KeystoreSessionManagerTest {
     fun `logging out after an invalidated key leaves nothing behind`() = runBlocking {
         manager.saveSession(testSession())
         val managerWithInvalidKey = KeystoreSessionManager(
-            EncryptedSessionStore(dataStore, AesGcmSessionCipher(TestKeyProvider(invalidated = true))),
+            EncryptedSessionStore(dataStore, AesGcmSessionCipher(TestKeyProvider(SessionKeyFailure.Invalidated))),
         )
 
         managerWithInvalidKey.deleteSession()
@@ -175,4 +178,43 @@ class KeystoreSessionManagerTest {
 
         assertEquals(second, manager.loadSession())
     }
+
+    @Test
+    fun `a storage failure never destroys the session`() = runBlocking {
+        val session = testSession(accessToken = "access-1", refreshToken = "refresh-1")
+        manager.saveSession(session)
+        val blob = dataStore.storedBlob()
+        val unreadable = managerOver(FlakyDataStore(dataStore, failReads = true))
+
+        assertThrows(SessionStorageException::class.java) { runBlocking { unreadable.loadSession() } }
+        assertNull("a transient failure reads as signed out for this launch", unreadable.loadSessionOrNull())
+        assertEquals("the ciphertext must survive a disk error", blob, dataStore.storedBlob())
+        assertEquals(session, manager.loadSession())
+    }
+
+    @Test
+    fun `a failed refresh write leaves the previous session loadable`() = runBlocking {
+        val session = testSession(accessToken = "access-1", refreshToken = "refresh-1")
+        manager.saveSession(session)
+        val unwritable = managerOver(FlakyDataStore(dataStore, failWrites = true))
+
+        assertThrows(SessionStorageException::class.java) {
+            runBlocking { unwritable.saveSession(testSession(accessToken = "access-9", refreshToken = "refresh-9")) }
+        }
+
+        assertEquals("a failed refresh must not lose the old session", session, manager.loadSession())
+    }
+
+    @Test
+    fun `cancellation during a load is not reported as a missing session`(): Unit = runBlocking {
+        manager.saveSession(testSession())
+        val hanging = managerOver(FlakyDataStore(dataStore, neverReads = true))
+
+        assertThrows(TimeoutCancellationException::class.java) {
+            runBlocking { withTimeout(100) { hanging.loadSessionOrNull() } }
+        }
+    }
+
+    private fun managerOver(store: DataStore<Preferences>) =
+        KeystoreSessionManager(EncryptedSessionStore(store, AesGcmSessionCipher(keys)))
 }
