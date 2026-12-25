@@ -52,6 +52,7 @@ import com.xylon.todo.core.ui.component.TodoScaffold
 import com.xylon.todo.core.ui.component.TodoSearchField
 import com.xylon.todo.core.ui.component.TodoSnackbarHost
 import com.xylon.todo.core.ui.component.TodoTextField
+import com.xylon.todo.core.ui.component.TodoIconButton
 import com.xylon.todo.core.ui.component.TodoTopAppBar
 import com.xylon.todo.core.ui.component.showTodoMessage
 import com.xylon.todo.core.ui.theme.TodoIcons
@@ -69,7 +70,10 @@ import kotlin.time.Instant
  * Replaced by the task list in Phase 2; keep it in the debug variant as a reference.
  */
 @Composable
-fun DesignSystemScreen(modifier: Modifier = Modifier) {
+fun DesignSystemScreen(
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+) {
     val spacing = TodoTheme.spacing
     val colors = TodoTheme.colors
     val snackbarHostState = remember { SnackbarHostState() }
@@ -133,6 +137,15 @@ fun DesignSystemScreen(modifier: Modifier = Modifier) {
             TodoTopAppBar(
                 title = stringResource(R.string.catalog_title),
                 subtitle = stringResource(R.string.catalog_subtitle),
+                navigationIcon = onBack?.let {
+                    {
+                        TodoIconButton(
+                            icon = TodoIcons.Back,
+                            contentDescription = stringResource(com.xylon.todo.core.ui.R.string.todo_dismiss),
+                            onClick = it,
+                        )
+                    }
+                },
             )
         },
         snackbarHost = { TodoSnackbarHost(snackbarHostState) },

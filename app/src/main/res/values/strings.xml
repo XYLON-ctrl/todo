@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">Todo</string>
 
     <string name="catalog_title">Design system</string>
@@ -39,4 +39,55 @@
     <string name="catalog_error_message">We could not reach the server. Your local changes are safe.</string>
     <string name="catalog_offline_toggle">Show offline banner</string>
     <string name="catalog_fab_message">Task composer arrives in Phase 2</string>
+    <!-- Authentication -->
+    <string name="auth_login_title">Welcome back</string>
+    <string name="auth_login_subtitle">Sign in to keep your tasks in sync across devices.</string>
+    <string name="auth_login_submit">Sign in</string>
+    <string name="auth_login_no_account">New here?</string>
+    <string name="auth_login_create_account">Create an account</string>
+
+    <string name="auth_register_title">Create your account</string>
+    <string name="auth_register_subtitle">One account keeps your tasks on every device.</string>
+    <string name="auth_register_submit">Create account</string>
+    <string name="auth_register_have_account">Already have an account?</string>
+    <string name="auth_register_sign_in">Sign in</string>
+
+    <string name="auth_field_email">Email</string>
+    <string name="auth_field_password">Password</string>
+    <string name="auth_field_confirm_password">Confirm password</string>
+    <string name="auth_field_display_name">Display name (optional)</string>
+    <string name="auth_password_hint" tools:ignore="PluralsCandidate">At least %1$d characters.</string>
+    <string name="auth_display_name_hint">Only you see this. You can change it later.</string>
+
+    <string name="auth_check_email_title">Check your inbox</string>
+    <string name="auth_check_email_subtitle">Your account exists, but it still needs confirmation.</string>
+    <string name="auth_check_email_panel_title">Confirmation link sent</string>
+    <string name="auth_check_email_panel_message">We sent a confirmation link to %1$s. Open it on this device to finish signing in.</string>
+    <string name="auth_check_email_help">No message? Check the spam folder, then wait a minute before trying again.</string>
+    <string name="auth_check_email_back">Back to sign in</string>
+
+    <string name="auth_account_title">Account</string>
+    <string name="auth_account_signed_in_as">Signed in as</string>
+    <string name="auth_account_tasks_soon">Tasks and the dashboard arrive in the next phase.</string>
+    <string name="auth_account_app_version">Version %1$s</string>
+
+    <string name="auth_error_email_required">Enter your email address.</string>
+    <string name="auth_error_email_invalid">That email address does not look right.</string>
+    <string name="auth_error_email_in_use">An account already uses this email.</string>
+    <string name="auth_error_email_not_confirmed">Confirm your email before signing in.</string>
+    <string name="auth_error_password_required">Enter your password.</string>
+    <string name="auth_error_password_too_short" tools:ignore="PluralsCandidate">Use at least %1$d characters.</string>
+    <string name="auth_error_password_too_long" tools:ignore="PluralsCandidate">Keep it under %1$d bytes. Accents and emoji count as several bytes each.</string>
+    <string name="auth_error_password_mismatch">Passwords do not match.</string>
+    <string name="auth_error_password_weak">Choose a stronger password.</string>
+    <string name="auth_error_display_name_too_long">Keep the name under 60 characters.</string>
+    <string name="auth_error_display_name_invalid">That name contains characters we cannot use.</string>
+    <string name="auth_error_network">No connection. Check your network and try again.</string>
+    <string name="auth_error_invalid_credentials">Email or password is incorrect.</string>
+    <string name="auth_error_forbidden">Sign-in is not allowed for this account right now.</string>
+    <string name="auth_error_local">Could not save your session on this device.</string>
+    <string name="auth_error_server">Our server had a problem. Try again in a moment.</string>
+    <string name="auth_error_generic">Something went wrong. Try again.</string>
+    <string name="auth_session_expired">Your session expired. Sign in again.</string>
+    <string name="auth_sign_out_failed">Signed out on this device, but the server could not be reached.</string>
 </resources>

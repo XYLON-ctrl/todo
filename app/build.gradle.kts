@@ -2,6 +2,7 @@ plugins {
     id("todo.android.application")
     id("todo.android.compose")
     id("todo.android.hilt")
+    alias(libs.plugins.kotlin.serialization)
 }
 
 fun supabaseCredential(flavor: String, name: String): String =
@@ -89,6 +90,7 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.hilt.android)
     implementation(libs.hilt.navigation.compose)
+    implementation(libs.hilt.lifecycle.viewmodel.compose)
     ksp(libs.hilt.compiler)
     testImplementation(libs.robolectric)
     testImplementation(libs.test.core)

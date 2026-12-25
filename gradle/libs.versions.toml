@@ -68,6 +68,7 @@ compose-material-icons-extended = { module = "androidx.compose.material:material
 hilt-android = { module = "com.google.dagger:hilt-android", version.ref = "hilt" }
 hilt-compiler = { module = "com.google.dagger:hilt-android-compiler", version.ref = "hilt" }
 hilt-navigation-compose = { module = "androidx.hilt:hilt-navigation-compose", version.ref = "hiltNavigationCompose" }
+hilt-lifecycle-viewmodel-compose = { module = "androidx.hilt:hilt-lifecycle-viewmodel-compose", version.ref = "hiltNavigationCompose" }
 
 # Persistence (wired in Phase 1+)
 room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }

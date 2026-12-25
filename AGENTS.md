@@ -68,6 +68,26 @@ Useful commands:
   actions, priority/status always encoded by text or icon as well as color, animations respect
   "remove animations".
 
+## Auth UI conventions (Slice 3)
+
+- Screens under `app/.../feature/auth/*` are **stateless**: they take a `*UiState` plus
+  callbacks. State lives in the ViewModel only, which is what makes rotation loss-free.
+- `AuthGate` picks the whole navigation tree from `AuthState`. Never `navigate` between the
+  signed-out and signed-in trees; recomposition is the switch. `AuthNavHost` owns login/register/
+  check-email, `AppNavHost` owns the signed-in destinations.
+- Navigation and snackbars are one-shot `Channel` events, never part of `UiState`.
+- Domain errors stay as keys (`AuthErrorKeys`) or `AppError`. Only `feature/auth/AuthMessages.kt`
+  turns them into strings; unknown keys and server strings fall back to generic copy.
+- `AuthViewModels` is the seam used by `AuthGate`/nav hosts to obtain ViewModels. Production uses
+  `HiltAuthViewModels` (`hiltViewModel()`); tests pass real ViewModels over
+  `app/src/test/.../testing/FakeAuthRepository.kt` so the real graph is exercised without Hilt.
+- Test doubles live in `app/src/test` only. Never add a fake auth repository to `main`.
+- Routes are `@Serializable` objects in `navigation/Routes.kt`; the app module applies
+  `alias(libs.plugins.kotlin.serialization)`. `hiltViewModel` comes from
+  `androidx.hilt.lifecycle.viewmodel.compose` (the navigation-compose one is deprecated).
+- Compose field tests: assert masking via the rendered `EditableText` (dots vs plain text).
+  `onNodeWithText` matches `InputText`, which stays unmasked even when the UI shows dots.
+
 ## Supabase client gotchas
 
 - The SDK defaults (`SettingsSessionManager`, `SettingsCodeVerifierCache`) need an Android

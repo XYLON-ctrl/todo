@@ -151,8 +151,8 @@ custom Keystore manager in Slice 2.
 | # | Scope | Status |
 | --- | --- | --- |
 | 1 | `core:auth` module, dependencies, client factory, DI, configuration handling, redacted logging | verified, awaiting review |
-| 2 | Keystore `SessionManager`, `AuthRepository`, `AuthState` mapping, error mapper, storage tests | verified, awaiting review |
-| 3 | Auth UI (login, register, check-email, account), ViewModels, `AuthGate`, type-safe navigation | not started |
+| 2 | Keystore `SessionManager`, `AuthRepository`, `AuthState` mapping, error mapper, storage tests | reviewed, merged |
+| 3 | Auth UI (login, register, check-email, account), ViewModels, `AuthGate`, type-safe navigation | implemented, awaiting review |
 | 4 | Supabase project docs, `profiles` migration, README/ARCHITECTURE updates | not started |
 | 5 | Hardening: lint on all variants, release build, coverage | not started |
 
@@ -173,10 +173,67 @@ Slice 1 injected a `MemorySessionManager`; Slice 2 replaced that binding with
 | `AndroidKeystoreSessionKeyProviderTest` (5) | AES-256/GCM/no-padding/random IV spec, StrongBox never requested, no user-auth requirement, missing platform keystore surfaces as `Unavailable` and keeps a stored session |
 | `SupabaseErrorMapperTest` (11) | email_exists, invalid_credentials, email_not_confirmed, weak password, banned/disabled, rate limit, expired sessions, unknown codes by status, transport failures |
 
+Totals after Slice 3: `:app` 80, `:core:auth` 110, `:core:common` 10, `:core:model` 14 —
+214 unit tests across the variants run here, plus the prod release build and lint.
+
 Robolectric limitation: the SDK's Android platform setup (`setupPlatform`, deep-link handling)
 does not finish in a JVM test, so `awaitInitialization()` never leaves `Initializing` there.
 Session import is therefore exercised through the public `loadFromStorage`, which is the same
 code path `init()` uses. The device-level flow stays in the manual checklist.
+
+### Slice 3: authentication UI and navigation
+
+| Piece | Where |
+| --- | --- |
+| Shared auth components | `core:ui` — `AuthScaffold`, `AuthBrandMark`, `TodoPasswordField`, `AuthErrorBanner`, `AuthInfoPanel`, `AuthFooterLink`, `PasswordRequirementHint` |
+| Screens (stateless) | `app/feature/auth/{login,register,checkemail,account}` |
+| State holders | `LoginUiState`, `RegisterUiState`, `AccountUiState` + their ViewModels |
+| Gate | `feature/auth/AuthGate.kt`, `AuthGateViewModel` |
+| Navigation | `navigation/AuthNavHost.kt`, `navigation/AppNavHost.kt`, `navigation/Routes.kt` (type-safe, `@Serializable`) |
+| Error copy | `feature/auth/AuthMessages.kt` — domain carries keys, `strings.xml` carries prose |
+
+```
+AuthState ──┬─ Initializing ──── AuthLoadingScreen
+            ├─ Unauthenticated ── AuthNavHost   (Login → Register → CheckEmail)
+            ├─ SessionExpired ── AuthNavHost + one-shot snackbar
+            └─ Authenticated ─── AppNavHost    (Account; design catalog in debug only)
+```
+
+Design decisions worth knowing:
+
+* The gate switches trees by **recomposition**, not by `navigate`. A signed-in user has no login
+  destination in any back stack, so back cannot return them to the form.
+* Field errors from `CredentialsValidator` are keys, never sentences. `AuthMessages` maps keys to
+  resources, and unknown keys fall back to a neutral message, so a server error string can never
+  reach the screen.
+* Passwords live in the ViewModel only for the duration of the request and are wiped on success.
+  `toString()` on both form states redacts them, so a stray log line cannot leak one.
+* Navigation and snackbars are one-shot `Channel` events, so a configuration change cannot
+  replay them.
+* `AuthViewModels` is a one-line seam over `hiltViewModel()`. Production injects Hilt; tests
+  inject the real ViewModels over `FakeAuthRepository`, which lets the actual navigation graph
+  run under test without duplicating it.
+
+### Slice 3 test inventory (`:app:testDevDebugUnitTest`, 78 new tests; 80 in the module)
+
+| Suite | Covers |
+| --- | --- |
+| `LoginViewModelTest` (11) | blank/malformed email, empty password, valid sign-in clears the password, repository validation onto fields, network failure as banner, editing clears errors, duplicate submit collapsed, visibility toggle, `toString` redaction, submit guard |
+| `RegisterViewModelTest` (12) | mismatch, short password, 72-byte ceiling, single confirmation event, passwords wiped, immediate sign-in emits nothing, duplicate submit collapsed, email-in-use on the field, 429 as banner, display name forwarding, redaction, one-shot events |
+| `LoginScreenTest` (14) | rendering, controlled typing, submit gating, loading disables the form, field and banner errors, masking → reveal, state description, IME next/done, autofill content types, no password in copy |
+| `RegisterScreenTest` (11) | all fields, mismatch and length copy using the real limit, submit gating, submitting state, two independent toggles, server error banner, footer link, autofill hints, controlled typing |
+| `CheckEmailScreenTest` (4) | shows the address, back action, no recovery affordance yet, no password |
+| `AccountScreenTest` (8) | name and email, email fallback + avatar initial, no tokens rendered, sign-out tap, disabled while in flight, debug catalog entry present/absent |
+| `AuthNavigationTest` (12) | signed-out landing, login ↔ register, back from register, confirmation → check-email (form replaced), check-email → login, sign-in swaps the tree, back never reveals login, sign-out → login, live session expiry, expired session message, form rebuilt from ViewModel state (rotation), loading state |
+| `AuthThemeTest` (5) | dark mode login and register with visible errors, 200% font scale, long error wrapping, scrollability |
+| `AuthSmallScreenTest` (1) | 320dp × 480dp: submit reachable by scrolling |
+
+Known gaps, deliberate for this slice:
+
+* No **resend confirmation email** on the check-email screen; it needs a repository call and a
+  server-side rate limit, so it is scheduled with password reset in the next slice.
+* No password reset link yet (Phase 1.5, as agreed).
+* Instrumented (device) tests remain out of scope while the sandbox has no emulator.
 
 ## Verification
 

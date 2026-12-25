@@ -34,4 +34,10 @@
 
     <string name="todo_search_placeholder">Search tasks</string>
     <string name="todo_search_hint">Search titles and notes</string>
+
+    <string name="todo_action_show_password">Show password</string>
+    <string name="todo_action_hide_password">Hide password</string>
+    <string name="todo_password_state_visible">Password is visible</string>
+    <string name="todo_password_state_hidden">Password is hidden</string>
+    <string name="todo_sign_out">Sign out</string>
 </resources>

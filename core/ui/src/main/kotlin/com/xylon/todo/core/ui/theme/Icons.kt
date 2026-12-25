@@ -16,6 +16,12 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.MailOutline
+import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
@@ -62,4 +68,10 @@ object TodoIcons {
     val Sync: ImageVector = Icons.Outlined.CloudSync
     val Synced: ImageVector = Icons.Outlined.CloudDone
     val SyncError: ImageVector = Icons.Outlined.CloudOff
+    val Mail: ImageVector = Icons.Outlined.MailOutline
+    val Lock: ImageVector = Icons.Outlined.Lock
+    val Person: ImageVector = Icons.Outlined.PersonOutline
+    val ShowPassword: ImageVector = Icons.Outlined.Visibility
+    val HidePassword: ImageVector = Icons.Outlined.VisibilityOff
+    val SignOut: ImageVector = Icons.AutoMirrored.Outlined.Logout
 }
