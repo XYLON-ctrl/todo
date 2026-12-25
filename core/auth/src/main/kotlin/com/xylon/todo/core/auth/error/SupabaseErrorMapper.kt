@@ -6,6 +6,8 @@ import com.xylon.todo.core.common.AppError
 import io.github.jan.supabase.auth.exception.AuthErrorCode
 import io.github.jan.supabase.auth.exception.AuthRestException
 import io.github.jan.supabase.auth.exception.AuthWeakPasswordException
+import io.github.jan.supabase.auth.exception.SessionRequiredException
+import io.github.jan.supabase.auth.exception.TokenExpiredException
 import io.github.jan.supabase.exceptions.HttpRequestException
 import io.github.jan.supabase.exceptions.RestException
 import io.ktor.client.plugins.HttpRequestTimeoutException
@@ -21,6 +23,10 @@ import java.io.IOException
 object SupabaseErrorMapper {
 
     fun map(throwable: Throwable): AppError = when (throwable) {
+        // Both are plain Exceptions in the SDK, not RestExceptions, so they would otherwise
+        // fall through to Unknown. They mean "no usable session", which is authentication.
+        is SessionRequiredException -> AppError.Unauthorized
+        is TokenExpiredException -> AppError.Unauthorized
         is AuthWeakPasswordException -> validation(AuthFields.PASSWORD, AuthErrorKeys.PASSWORD_WEAK)
         is AuthRestException -> mapAuthRest(throwable)
         is RestException -> mapStatus(throwable.statusCode)

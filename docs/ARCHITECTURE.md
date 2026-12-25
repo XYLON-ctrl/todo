@@ -61,6 +61,18 @@ Principles:
 All tables live in `public` with RLS enabled and `user_id = auth.uid()` policies.
 
 ```sql
+-- Implemented in Slice 4 (supabase/migrations/20261224120000_create_profiles.sql)
+create table profiles (
+  id           uuid primary key references auth.users(id) on delete cascade,
+  display_name text check (display_name is null
+                           or char_length(display_name) between 1 and 60),
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+-- Written only by the security-definer trigger `handle_new_user()` on auth.users, which calls
+-- `display_name_from_metadata()` so the signup path and the backfill normalize identically.
+-- Clients: select + update(display_name) only; PUBLIC and anon hold nothing.
+
 create table categories (
   id          uuid primary key,
   user_id     uuid not null references auth.users(id) on delete cascade,

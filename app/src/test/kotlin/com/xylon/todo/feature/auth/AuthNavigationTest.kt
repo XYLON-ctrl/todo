@@ -31,6 +31,7 @@ import com.xylon.todo.feature.auth.login.LoginScreen
 import com.xylon.todo.feature.auth.login.LoginViewModel
 import com.xylon.todo.feature.auth.register.RegisterViewModel
 import com.xylon.todo.testing.FakeAuthRepository
+import com.xylon.todo.testing.FakeProfileRepository
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,10 +51,11 @@ class AuthNavigationTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val repository = FakeAuthRepository()
+    private val profileRepository = FakeProfileRepository()
 
     private val loginViewModel = LoginViewModel(repository)
     private val registerViewModel = RegisterViewModel(repository)
-    private val accountViewModel = AccountViewModel(repository)
+    private val accountViewModel = AccountViewModel(repository, profileRepository)
 
     private val viewModels = object : AuthViewModels {
         @Composable

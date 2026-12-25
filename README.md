@@ -3,9 +3,9 @@
 A native Android task manager: Kotlin, Jetpack Compose, MVVM, Supabase (Postgres + Auth),
 Room + WorkManager for offline-first operation.
 
-Current state: **Phase 1 in progress** — authentication. Phase 0 delivered the build, module
-scaffolding, domain model and design system; the app still opens the design-system catalog until
-the auth screens land.
+Current state: **Phase 1 in progress** — authentication screens are in place (register, confirm,
+login, account) and the database profile table with row-level security is migrated. Task
+screens come in Phase 2.
 
 ## Stack
 
@@ -69,7 +69,7 @@ Without credentials the app builds and runs in unconfigured mode. See
 | Phase | Scope | Status |
 | --- | --- | --- |
 | 0 | Toolchain, modules, domain model, design system | done |
-| 1 | Authentication (Supabase Auth, secure session, screens) | in progress (slice 1) |
+| 1 | Authentication (Supabase Auth, secure session, screens, profiles + RLS) | in progress (slices 1-4) |
 | 2 | Tasks CRUD against Room, list/detail/composer UI | not started |
 | 3 | Cloud sync: pull/push, tombstones, conflict resolution | not started |
 | 4 | Categories, priorities, filtering and search | not started |

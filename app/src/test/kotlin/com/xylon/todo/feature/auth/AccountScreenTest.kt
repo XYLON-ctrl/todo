@@ -1,10 +1,12 @@
 package com.xylon.todo.feature.auth
 
 import android.content.Context
+import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -14,6 +16,7 @@ import com.xylon.todo.core.auth.auth.AuthUser
 import com.xylon.todo.core.ui.theme.TodoTheme
 import com.xylon.todo.feature.auth.account.AccountScreen
 import com.xylon.todo.feature.auth.account.AccountUiState
+import com.xylon.todo.feature.auth.account.initials
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -38,6 +41,56 @@ class AccountScreenTest {
                 AccountScreen(uiState = state, onSignOut = { signOuts++ }, onOpenCatalog = onOpenCatalog)
             }
         }
+    }
+
+    @Test
+    fun `prefers the stored profile name over the session metadata`() {
+        setContent(
+            AccountUiState(
+                user = AuthUser("u1", "ada@example.com", "Metadata Name"),
+                profileDisplayName = "Profile Name",
+            ),
+        )
+
+        compose.onNodeWithText("Profile Name").assertIsDisplayed()
+        compose.onNodeWithText("ada@example.com").assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("Metadata Name").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun `falls back to metadata when the profile has no name`() {
+        setContent(
+            AccountUiState(
+                user = AuthUser("u1", "ada@example.com", "Metadata Name"),
+                profileDisplayName = null,
+            ),
+        )
+
+        compose.onNodeWithText("Metadata Name").assertIsDisplayed()
+    }
+
+    @Test
+    fun `falls back to the email when there is no name at all`() {
+        setContent(
+            AccountUiState(user = AuthUser("u1", "ada@example.com", null), profileDisplayName = null),
+        )
+
+        compose.onNodeWithText("ada@example.com").assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("ada@example.com").fetchSemanticsNodes().size == 1)
+    }
+
+    @Test
+    fun `the avatar initial comes from the profile name`() {
+        compose.setContent {
+            TodoTheme {
+                Text(AccountUiState(
+                    user = AuthUser("u1", "ada@example.com", null),
+                    profileDisplayName = "zoe",
+                ).initials())
+            }
+        }
+
+        compose.onNodeWithText("Z").assertIsDisplayed()
     }
 
     @Test

@@ -10,6 +10,7 @@ import io.github.jan.supabase.auth.MemoryCodeVerifierCache
 import io.github.jan.supabase.auth.SessionManager
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.logging.LogLevel
+import io.github.jan.supabase.postgrest.Postgrest
 import javax.inject.Inject
 
 /**
@@ -35,6 +36,11 @@ class SupabaseClientFactory @Inject constructor(
             sessionManager = sessionStore
             flowType = FlowType.IMPLICIT
             codeVerifierCache = MemoryCodeVerifierCache()
+        }
+        install(Postgrest) {
+            // Fail locally instead of sending an anonymous request: the anon key would be
+            // rejected by RLS anyway, and the round trip only delays the error.
+            requireValidSession = true
         }
     }
 }

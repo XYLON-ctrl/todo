@@ -107,18 +107,72 @@ instrumented test on a device.
    fields and email addresses never reach logcat.
 4. Neutral error copy: registration does not reveal whether an address exists; login does not
    distinguish unknown address from wrong password.
-5. `profiles` writes are limited to user-editable columns; RLS denies everything else.
-6. Secrets live in `~/.gradle/gradle.properties`, never in git. The anon key is public by
+5. `profiles` writes are limited to user-editable columns; RLS denies everything else, and
+   `PUBLIC`/`anon` hold no privilege at all (Supabase grants new tables through `PUBLIC` too, so
+   revoking only `anon`/`authenticated` would not be enough).
+6. The `SECURITY DEFINER` definer must own `public.profiles`: only ownership, not
+   superuser-ness, justifies bypassing that table's RLS. The migration and the deployment
+   checklist both assert it.
+7. Secrets live in `~/.gradle/gradle.properties`, never in git. The anon key is public by
    design; RLS is the actual boundary.
 
 ## Database
 
-- `profiles` table keyed by `auth.users(id)` with `display_name`, `created_at`, `updated_at`.
-- RLS enabled; `select`/`update` policies scoped to `id = auth.uid()`.
-- Inserts come only from a `security definer` trigger with a fixed `search_path` and fully
-  qualified table names. No insert policy for clients.
-- Column-level protection: `update` is granted only on `display_name` (and `updated_at` via the
-  trigger), so a client cannot rewrite `id` or `created_at`.
+Implemented by `supabase/migrations/20261224120000_create_profiles.sql`; deployment, ownership
+checks and rollback notes are in `docs/SUPABASE-SETUP.md`.
+
+- `profiles` keyed by `auth.users(id)` with `on delete cascade`, `display_name`, `created_at`,
+  `updated_at`. `display_name` is `NULL` or 1–60 characters: blank input is stored as `NULL`,
+  never as an empty string, so "no name" has exactly one representation.
+- `display_name_from_metadata(jsonb)` is the single normalization rule (JSON string only,
+  control characters removed, trimmed, capped at 60, empty → `NULL`). The signup trigger and
+  the backfill both call it, so the two paths cannot drift.
+- Inserts come only from `handle_new_user()`, a `security definer` trigger with `search_path =
+  ''` and fully qualified names. It has **no** exception handler: profile creation is atomic
+  with the `auth.users` insert, a failure aborts the signup, and the client can retry the same
+  address because no user row was left behind.
+- Ownership: the definer must own `public.profiles` (owners bypass that table's RLS unless it
+  is forced), `FORCE ROW LEVEL SECURITY` must be off, and the owner must not be an API role.
+  The migration raises an exception instead of assuming the deploying role is `postgres`.
+- Privileges: `revoke all` from `PUBLIC`, `anon` and `authenticated`, then `select` plus
+  column-level `update (display_name)` to `authenticated`. No `INSERT`/`DELETE` grant and no
+  policy for either: rows are created by the trigger and removed by the cascade.
+- RLS: `select` and `update` policies scoped to `(select auth.uid()) = id`, with `with check` on
+  update so a row cannot be reassigned. `updated_at` is written only by the trigger.
+- Functions are revoked from the API roles so PostgREST does not expose them as RPC endpoints.
+
+### Slice 4 test inventory
+
+| Suite | Where | Covers |
+| --- | --- | --- |
+| `profiles_rls_test.sql` (62 assertions) | database (`supabase test db`) | ownership and definer equality, empty `search_path`, trigger atomicity (a forced profile failure aborts the `auth.users` insert and leaves no rows), normalization of trimmed/blank/control-character/over-long/non-string/absent metadata, trigger output identical to `display_name_from_metadata`, `PUBLIC` and `anon` privileges, `authenticated` column-level update only, policies (select + update, no insert/delete), cross-user isolation, `updated_at` maintenance, cascade delete |
+| `SupabaseProfileRepositoryTest` (7) | `:core:auth` | request shape (`select=id,display_name`, `id=eq.<uuid>`), row decoding, no row → `Success(null)`, blank name → `null`, 403 → `Forbidden`, 500 → `Server` without the message, no session → `Unauthorized` with no HTTP request, expired session → `Unauthorized` with no HTTP request |
+| `SupabaseErrorMapperTest` (+1) | `:core:auth` | `SessionRequiredException`/`TokenExpiredException` → `Unauthorized` (they are plain `Exception`s, so without a branch they fell through to `Unknown`) |
+| `AccountViewModelTest` (5) | `:app` | profile name loaded for the signed-in user, missing row and failed load leave the metadata fallback intact, signed-out state never queries the table, one load per user across session emissions |
+| `AccountScreenTest` (+4) | `:app` | profile name wins over metadata, metadata fallback, email fallback, avatar initial from the profile name |
+| `supabase/tests/static/check_migration.sh` | script | supplementary text checks: revokes present, `INSERT`/`DELETE` absent, deterministic DDL, one normalization path, the approved pgTAP cases still exist |
+
+`test lint` at the end of this slice: 320 JVM/Robolectric tests, 0 failures; lint clean apart
+from pre-existing dependency-version warnings.
+
+### Slice 4 database verification
+
+The sandbox has no Docker daemon, so `supabase test db` cannot run here. The migration and the
+pgTAP suite were therefore executed against a real PostgreSQL 17.12 with a stand-in for the
+Supabase objects (`auth.users`, `auth.uid()`, the API roles, a non-superuser `postgres` owner),
+and pgTAP's `plan`/`is`/`ok`/`throws_ok`/`finish` replaced by a local shim:
+
+- migration applies cleanly as a non-superuser `postgres`, including the ownership assertion;
+- all 62 pgTAP assertions pass;
+- six deliberate regressions are caught (INSERT grant, permissive select policy, forced RLS,
+  dropped `updated_at` trigger, table-wide UPDATE grant, EXECUTE on the normalization function);
+- the backfill creates one normalized profile per pre-existing user, identical to the shared
+  function's output.
+
+Two assertions were fixed by those runs: PostgreSQL 17 stores `search_path=""` (the old
+assertion matched one exact spelling) and a `\u00e9` JSON escape needed the expected value
+written as the character. The authoritative run — `supabase start && supabase test db` — is
+still required before merge.
 
 ## Dependencies (exact versions)
 
@@ -152,8 +206,8 @@ custom Keystore manager in Slice 2.
 | --- | --- | --- |
 | 1 | `core:auth` module, dependencies, client factory, DI, configuration handling, redacted logging | verified, awaiting review |
 | 2 | Keystore `SessionManager`, `AuthRepository`, `AuthState` mapping, error mapper, storage tests | reviewed, merged |
-| 3 | Auth UI (login, register, check-email, account), ViewModels, `AuthGate`, type-safe navigation | implemented, awaiting review |
-| 4 | Supabase project docs, `profiles` migration, README/ARCHITECTURE updates | not started |
+| 3 | Auth UI (login, register, check-email, account), ViewModels, `AuthGate`, type-safe navigation | reviewed, merged |
+| 4 | `profiles` migration + RLS + ownership assertion, Postgrest read path, account screen uses the stored name, docs | implemented, awaiting review |
 | 5 | Hardening: lint on all variants, release build, coverage | not started |
 
 Slice 1 injected a `MemorySessionManager`; Slice 2 replaced that binding with
@@ -241,25 +295,29 @@ Known gaps, deliberate for this slice:
 
 ## Test counts
 
-Read from the JUnit XML that `./gradlew test` writes under `build/test-results/**`, after Slice 3:
+Read from the JUnit XML that `./gradlew test` writes under `build/test-results/**`, after Slice 4:
 
 | Module | Task | Tests | Classes |
 | --- | --- | --- | --- |
-| `:app` | `testDevDebugUnitTest` | 80 | 10 |
-| `:app` | `testProdDebugUnitTest` | 80 | 10 |
-| `:core:auth` | `testDebugUnitTest` | 110 | 11 |
+| `:app` | `testDevDebugUnitTest` | 89 | 11 |
+| `:app` | `testProdDebugUnitTest` | 89 | 11 |
+| `:core:auth` | `testDebugUnitTest` | 118 | 12 |
 | `:core:common` | `test` | 10 | 2 |
 | `:core:model` | `test` | 14 | 2 |
-| **Test executions** | | **294** | |
+| **Test executions** | | **320** | |
 
-The `:app` suite holds 80 tests: 78 added in Slice 3 plus the 2 older `CatalogSmokeTest` cases.
-The two totals describe different things:
+The `:app` suite holds 89 tests: 9 added in Slice 4 (5 `AccountViewModelTest`, 4
+`AccountScreenTest` cases) on top of the 80 from Slice 3. The two totals describe different
+things:
 
-* **294 test executions.** Gradle runs the app suite once per debug variant
-  (`testDevDebugUnitTest` and `testProdDebugUnitTest`), so those 80 tests are executed twice —
-  160 executions — plus 110 from `:core:auth` (only `testDebugUnitTest` exists as a task there),
+* **320 test executions.** Gradle runs the app suite once per debug variant
+  (`testDevDebugUnitTest` and `testProdDebugUnitTest`), so those 89 tests are executed twice —
+  178 executions — plus 118 from `:core:auth` (only `testDebugUnitTest` exists as a task there),
   10 from `:core:common` and 14 from `:core:model`.
-* **214 distinct tests.** The same app suite counted once: 80 + 110 + 10 + 14.
+* **231 distinct tests.** The same app suite counted once: 89 + 118 + 10 + 14.
+
+The 62 database assertions are additional and run outside Gradle (see Slice 4 database
+verification).
 
 Every execution passed (`failures = 0`, `errors = 0`). The prod release build and full lint are
 separate verification steps and are not included in these counts.
@@ -269,6 +327,13 @@ separate verification steps and are not included in these counts.
 ```bash
 ./gradlew :core:auth:testDebugUnitTest :app:testDevDebugUnitTest :app:assembleDevDebug :app:lintDevDebug
 ./gradlew clean test lint :app:assembleProdRelease
+./supabase/tests/static/check_migration.sh
+```
+
+Database (needs Docker or a reachable PostgreSQL, not available in this sandbox):
+
+```bash
+supabase start && supabase test db
 ```
 
 Instrumented tests are out of scope while the sandbox has no emulator; the live flow

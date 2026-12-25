@@ -17,6 +17,9 @@ import com.xylon.todo.core.auth.crypto.SessionKeyProvider
 import com.xylon.todo.core.auth.logging.AndroidLogSink
 import com.xylon.todo.core.auth.logging.RedactingLoggingProcessor
 import com.xylon.todo.core.auth.logging.SupabaseLogProcessorFactory
+import com.xylon.todo.core.auth.profile.ProfileRepository
+import com.xylon.todo.core.auth.profile.SupabaseProfileRepository
+import com.xylon.todo.core.auth.profile.UnconfiguredProfileRepository
 import com.xylon.todo.core.auth.session.EncryptedSessionStore
 import com.xylon.todo.core.auth.session.KeystoreSessionManager
 import dagger.Module
@@ -84,4 +87,13 @@ object AuthModule {
     } else {
         UnconfiguredAuthRepository()
     }
+
+    @Provides
+    @Singleton
+    fun provideProfileRepository(clientProvider: SupabaseClientProvider): ProfileRepository =
+        if (clientProvider.isConfigured) {
+            SupabaseProfileRepository(clientProvider)
+        } else {
+            UnconfiguredProfileRepository()
+        }
 }

@@ -110,6 +110,38 @@ Useful commands:
   unparsable session). I/O errors and a busy keystore throw `SessionStorageException` and keep
   the ciphertext. Never "fix" a failing read by clearing the store.
 
+## Database (Supabase/Postgres)
+
+- SQL is the source of truth and lives in `supabase/migrations/`. Migrations are deterministic:
+  no `create ... if not exists`, no `create or replace`, no `drop ... if exists`. A conflicting
+  object must abort the migration. Do not make a migration "idempotent" to work around a failed
+  run: inspect, repair, or add a follow-up file.
+- `public.profiles` is written only by `handle_new_user()`, a `SECURITY DEFINER` trigger on
+  `auth.users`. It deliberately has **no** exception handler: profile creation is atomic with
+  signup, and a failure must abort the `auth.users` insert. Never re-add `when others`/`on
+  conflict` there.
+- The definer must be the owner of `public.profiles` (owners bypass that table's RLS unless
+  `FORCE ROW LEVEL SECURITY` is on). The migration asserts owner equality, `relforcerowsecurity
+  = false`, and that the owner is not `anon`/`authenticated`; `docs/SUPABASE-SETUP.md` §3b
+  repeats the check for deployments.
+- Every new `public` table needs `revoke all ... from public, anon, authenticated` before the
+  narrow grants: Supabase grants new tables through PUBLIC as well as through the API roles.
+- `display_name_from_metadata(jsonb)` is the only normalization rule; the trigger and any
+  backfill call it. Do not inline a second copy of the trim/control-character/60-char logic.
+- Ownership, RLS and privileges cannot be verified from JVM tests. `supabase test db` (pgTAP,
+  `supabase/tests/database/`) is the gate; `supabase/tests/static/check_migration.sh` only checks
+  the migration text. This sandbox has no `supabase` CLI, no `psql` and no Docker daemon. A stub
+  harness can be improvised (extracted PostgreSQL binaries, a stand-in `auth` schema and a shim
+  for pgTAP's `plan`/`is`/`ok`/`throws_ok`/`finish`) and it does catch real defects, but it
+  cannot prove platform behaviour: the authoritative run against the development project must be
+  recorded in the pull request.
+- PostgREST client notes: `core:auth` installs `Postgrest` with `requireValidSession = true`, so a
+  missing session fails locally instead of being sent with the anon key. The SDK's default
+  serializer is already `KotlinXSerializer(Json { ignoreUnknownKeys = true })` — do not add a
+  serializer config or a ContentNegotiation plugin. `SessionRequiredException` and
+  `TokenExpiredException` are plain `Exception`s, not `RestException`s, so they are mapped
+  explicitly to `AppError.Unauthorized` in `SupabaseErrorMapper`; keep it that way.
+
 ## Process
 
 - Work phase by phase; do not start the next phase without explicit user approval.

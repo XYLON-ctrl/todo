@@ -86,22 +86,17 @@ fun AccountScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
-                            text = uiState.user?.displayName?.takeIf { it.isNotBlank() }
-                                ?: uiState.user?.email.orEmpty(),
+                            text = uiState.primaryName(),
                             style = TodoTheme.typography.titleMedium,
                             modifier = Modifier.semantics { heading() },
                         )
-                        uiState.user?.displayName
-                            ?.takeIf { it.isNotBlank() }
-                            ?.let { name ->
-                                if (name != uiState.user?.email) {
-                                    Text(
-                                        text = uiState.user?.email.orEmpty(),
-                                        style = TodoTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
+                        if (uiState.primaryName() != uiState.user?.email.orEmpty()) {
+                            Text(
+                                text = uiState.user?.email.orEmpty(),
+                                style = TodoTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -159,9 +154,18 @@ private fun VersionFooter(onOpenCatalog: (() -> Unit)? = null) {
     )
 }
 
-/** First letter of the display name, falling back to the email, so the avatar is never blank. */
+/**
+ * Name precedence: the `profiles` row, then the name carried in the session metadata (it is
+ * written at signup but is client-editable), then the email. The profile wins because it is the
+ * value the server stores and validates.
+ */
+internal fun AccountUiState.primaryName(): String =
+    profileDisplayName?.takeIf { it.isNotBlank() }
+        ?: user?.displayName?.takeIf { it.isNotBlank() }
+        ?: user?.email.orEmpty()
+
+/** First letter of [primaryName], so the avatar is never blank. */
 internal fun AccountUiState.initials(): String {
-    val source = user?.displayName?.trim()?.takeIf { it.isNotEmpty() }
-        ?: user?.email?.trim().orEmpty()
+    val source = primaryName().trim().takeIf { it.isNotEmpty() } ?: user?.email?.trim().orEmpty()
     return source.take(1).uppercase()
 }

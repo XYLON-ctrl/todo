@@ -6,7 +6,8 @@ import com.xylon.todo.core.auth.testing.authError
 import com.xylon.todo.core.auth.testing.withResponse
 import com.xylon.todo.core.common.AppError
 import io.github.jan.supabase.auth.exception.AuthWeakPasswordException
-import com.xylon.todo.core.auth.testing.authError
+import io.github.jan.supabase.auth.exception.SessionRequiredException
+import io.github.jan.supabase.auth.exception.TokenExpiredException
 import io.github.jan.supabase.exceptions.HttpRequestException
 import io.github.jan.supabase.exceptions.UnknownRestException
 import io.ktor.client.plugins.HttpRequestTimeoutException
@@ -118,6 +119,17 @@ class SupabaseErrorMapperTest {
             AppError.Network,
             SupabaseErrorMapper.map(HttpRequestException("no route", request = HttpRequestBuilder())),
         )
+    }
+
+    @Test
+    fun `maps session failures to unauthorized`() {
+        // Both are plain Exceptions in the SDK, not RestExceptions: without an explicit branch
+        // they would fall through to Unknown and the UI would offer a pointless retry.
+        assertEquals(
+            AppError.Unauthorized,
+            SupabaseErrorMapper.map(SessionRequiredException("https://test.supabase.co/rest/v1/profiles")),
+        )
+        assertEquals(AppError.Unauthorized, SupabaseErrorMapper.map(TokenExpiredException()))
     }
 
     @Test
