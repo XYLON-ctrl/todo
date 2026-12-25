@@ -90,6 +90,11 @@ for case in \
     "PUBLIC holds no table privilege" \
     "anon cannot select profiles even without a filter" \
     "authenticated cannot insert profiles" \
+    "the test runner may switch to supabase_auth_admin" \
+    "supabase_auth_admin holds no direct INSERT privilege on public.profiles" \
+    "the profile is created although the inserting role had no privileges on it" \
+    "a profile failure aborts a signup performed by supabase_auth_admin" \
+    "the failed signup by supabase_auth_admin leaves no auth.users row" \
     "the caller cannot see another user profile" \
     "updating another user profile changes nothing" \
     "updated_at is overwritten by the trigger"

@@ -145,7 +145,7 @@ checks and rollback notes are in `docs/SUPABASE-SETUP.md`.
 
 | Suite | Where | Covers |
 | --- | --- | --- |
-| `profiles_rls_test.sql` (62 assertions) | database (`supabase test db`) | ownership and definer equality, empty `search_path`, trigger atomicity (a forced profile failure aborts the `auth.users` insert and leaves no rows), normalization of trimmed/blank/control-character/over-long/non-string/absent metadata, trigger output identical to `display_name_from_metadata`, `PUBLIC` and `anon` privileges, `authenticated` column-level update only, policies (select + update, no insert/delete), cross-user isolation, `updated_at` maintenance, cascade delete |
+| `profiles_rls_test.sql` (71 assertions) | database (`supabase test db`) | ownership and definer equality, empty `search_path`, trigger atomicity (a forced profile failure aborts the `auth.users` insert and leaves no rows), normalization of trimmed/blank/control-character/over-long/non-string/absent metadata, trigger output identical to `display_name_from_metadata`, the `SECURITY DEFINER` boundary exercised with an insert initiated by `supabase_auth_admin` (role switch, no privileges on `profiles`, success path, and failure path leaving neither row), `PUBLIC` and `anon` privileges, `authenticated` column-level update only, policies (select + update, no insert/delete), cross-user isolation, `updated_at` maintenance, cascade delete |
 | `SupabaseProfileRepositoryTest` (7) | `:core:auth` | request shape (`select=id,display_name`, `id=eq.<uuid>`), row decoding, no row → `Success(null)`, blank name → `null`, 403 → `Forbidden`, 500 → `Server` without the message, no session → `Unauthorized` with no HTTP request, expired session → `Unauthorized` with no HTTP request |
 | `SupabaseErrorMapperTest` (+1) | `:core:auth` | `SessionRequiredException`/`TokenExpiredException` → `Unauthorized` (they are plain `Exception`s, so without a branch they fell through to `Unknown`) |
 | `AccountViewModelTest` (5) | `:app` | profile name loaded for the signed-in user, missing row and failed load leave the metadata fallback intact, signed-out state never queries the table, one load per user across session emissions |
@@ -157,22 +157,60 @@ from pre-existing dependency-version warnings.
 
 ### Slice 4 database verification
 
-The sandbox has no Docker daemon, so `supabase test db` cannot run here. The migration and the
-pgTAP suite were therefore executed against a real PostgreSQL 17.12 with a stand-in for the
-Supabase objects (`auth.users`, `auth.uid()`, the API roles, a non-superuser `postgres` owner),
-and pgTAP's `plan`/`is`/`ok`/`throws_ok`/`finish` replaced by a local shim:
+Three kinds of run exist for this suite. They are not interchangeable, and only the second one is
+the gate.
+
+**1. Custom PostgreSQL harness (first signal, pre-Docker).** PostgreSQL 17.12 binaries, a stand-in
+for the Supabase objects (`auth.users`, `auth.uid()`, the API roles, a non-superuser `postgres`
+owner) and pgTAP's `plan`/`is`/`ok`/`throws_ok`/`finish` replaced by local shims.
 
 - migration applies cleanly as a non-superuser `postgres`, including the ownership assertion;
-- all 62 pgTAP assertions pass;
-- six deliberate regressions are caught (INSERT grant, permissive select policy, forced RLS,
+- all 62 assertions of that revision passed;
+- six deliberate regressions were caught (INSERT grant, permissive select policy, forced RLS,
   dropped `updated_at` trigger, table-wide UPDATE grant, EXECUTE on the normalization function);
-- the backfill creates one normalized profile per pre-existing user, identical to the shared
+- the backfill created one normalized profile per pre-existing user, identical to the shared
   function's output.
 
-Two assertions were fixed by those runs: PostgreSQL 17 stores `search_path=""` (the old
-assertion matched one exact spelling) and a `\u00e9` JSON escape needed the expected value
-written as the character. The authoritative run — `supabase start && supabase test db` — is
-still required before merge.
+The harness is not a committed artifact, and the current 71-assertion file has not been re-run
+under it; the two defects it could not catch are listed under (2).
+
+**2. Real pgTAP on a local Supabase stack (the gate).** `supabase start` / `supabase db reset` /
+`supabase test db`, with Docker available, on 2026-12-25:
+
+| Item | Value |
+| --- | --- |
+| Supabase CLI | 3.8.0 |
+| Database image | `public.ecr.aws/supabase/postgres:17.12.0.012` (PostgreSQL 17.12) |
+| Auth / REST | GoTrue v2.200.0, PostgREST v16.8 |
+| Result | **71/71 assertions pass**, `Result: PASS` |
+| Static checks | `static migration checks: OK` |
+
+Prerequisite that is easy to miss: the pgTAP runner connects as `postgres`, which on a Supabase
+stack is **not** a member of `supabase_auth_admin`, so section 6 cannot switch role until the local
+stack grants membership (`docker exec supabase_db_todo psql -U supabase_admin -d postgres -c
+"grant supabase_auth_admin to postgres;"`). `supabase db reset` drops that grant again. The suite
+fails loudly — assertion 28 then `permission denied to set role` — rather than skipping, and
+`docs/SUPABASE-SETUP.md` §3c documents the workflow.
+
+That run found two real defects in the suite, both fixed:
+
+- `grant execute on all functions in schema extensions to public` fails on a Supabase stack: the
+  `extensions` schema also holds platform functions owned by `supabase_admin`, which `postgres`
+  may not grant on. Replaced by a loop that grants only on functions the session owns; pgTAP's
+  own functions are executable by `PUBLIC` by PostgreSQL default.
+- `throws_ok(sql, '23514', 'description')` is `(sql, errcode, **errmsg**)` in real pgTAP, so every
+  description was being matched as a regular expression against the error message. All eleven
+  calls now pass the description as the fourth argument with an explicit `NULL` for `errmsg`.
+
+Mutation checks against the same stack confirm the new section is not vacuous: making
+`handle_new_user()` swallow profile failures for the `supabase_auth_admin` path fails assertions
+34–35, and making the trigger skip the insert for that path fails 33–35.
+
+**3. Hosted project.** Not performed: there are no project credentials in this environment, and
+pgTAP is not installed on hosted Supabase instances, so `supabase test db --remote` cannot stand
+in for the local run. Deploying with `supabase link` + `supabase db push` and re-running the
+queries in `docs/SUPABASE-SETUP.md` §3b remains the last unchecked step, and it tests the platform
+(pgbouncer, PostgREST, GoTrue), not the SQL.
 
 ## Dependencies (exact versions)
 
@@ -316,8 +354,8 @@ things:
   10 from `:core:common` and 14 from `:core:model`.
 * **231 distinct tests.** The same app suite counted once: 89 + 118 + 10 + 14.
 
-The 62 database assertions are additional and run outside Gradle (see Slice 4 database
-verification).
+The 71 database assertions are additional and run outside Gradle, through pgTAP on the local
+Supabase stack (see Slice 4 database verification).
 
 Every execution passed (`failures = 0`, `errors = 0`). The prod release build and full lint are
 separate verification steps and are not included in these counts.

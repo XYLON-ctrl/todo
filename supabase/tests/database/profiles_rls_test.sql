@@ -1,24 +1,55 @@
 -- Slice 4 database tests: public.profiles, trigger atomicity, privileges and RLS.
 --
--- Run against a real PostgreSQL with the Supabase `auth` schema:
---   supabase start && supabase test db          (authoritative)
---   psql -v ON_ERROR_STOP=1 -f this-file        (containerised fallback)
+-- Authoritative run: the local Supabase stack, as in docs/SUPABASE-SETUP.md §3c:
+--   supabase start
+--   supabase db reset
+--   docker exec supabase_db_todo psql -U supabase_admin -d postgres \
+--     -c "grant supabase_auth_admin to postgres;"
+--   supabase test db
+-- Section 6 inserts as `supabase_auth_admin`, which the pgTAP runner (role `postgres`)
+-- cannot switch to without that membership; `db reset` removes it again.
 --
--- Everything runs inside one transaction and is rolled back, so the suite is safe
--- to run against a development project. It has NOT been executed in the Android
--- sandbox: see docs/SUPABASE-SETUP.md for the verification status.
+-- Everything runs inside one transaction and is rolled back, so the suite leaves no
+-- data behind. Run it only against a local stack or a disposable database: it creates
+-- a `pgtap` extension and injects a temporary `check (false)` constraint.
+--
+-- Execution status: 71/71 assertions pass under the real pgTAP extension on a local
+-- Supabase stack (CLI 3.8.0, PostgreSQL 17.12, GoTrue v2.200.0, 2026-12-25). An earlier
+-- 62-assertion revision was also run through a custom PostgreSQL harness (PostgreSQL 17
+-- binaries, stand-in `auth` schema, shims for plan/is/ok/throws_ok/finish); that harness
+-- is not maintained and cannot prove pgTAP semantics — it missed the two defects listed
+-- in docs/PHASE1-AUTH.md.
 
 begin;
 
 create schema if not exists extensions;
 create extension if not exists pgtap with schema extensions;
 
--- pgTAP must stay callable while a restricted role is active, so assertions can
--- be made from inside `set local role`. Both grants are rolled back with the rest.
+-- pgTAP must stay callable while a restricted role is active, so assertions can be
+-- made from inside `set local role`. Both grants are rolled back with the rest.
+--
+-- Only functions this session owns are granted: a Supabase `extensions` schema also
+-- holds platform functions owned by supabase_admin, and `grant execute on all
+-- functions` fails on them. pgTAP's own functions are executable by PUBLIC by
+-- PostgreSQL default, so this loop is a safety net for stacks that revoked it.
 grant usage on schema extensions to public;
-grant execute on all functions in schema extensions to public;
 
-select plan(62);
+do $$
+declare
+    target record;
+begin
+    for target in
+        select p.oid::regprocedure as signature
+          from pg_proc p
+         where p.pronamespace = 'extensions'::regnamespace
+           and p.proowner = current_user::regrole
+    loop
+        execute format('grant execute on function %s to public', target.signature);
+    end loop;
+end;
+$$;
+
+select plan(71);
 
 -- ===========================================================================
 -- 1. Ownership: SECURITY DEFINER must run as the owner of public.profiles
@@ -226,9 +257,7 @@ select throws_ok(
     $$ insert into auth.users (instance_id, id, aud, role, email, raw_app_meta_data, raw_user_meta_data)
        values ('00000000-0000-0000-0000-000000000000', '66666666-cccc-4ccc-8ccc-cccccccccccc',
                'authenticated', 'authenticated', 'atomic@example.com', '{}', '{"display_name":"Atomic"}') $$,
-    '23514',
-    'a profile failure propagates to the auth.users insert'
-);
+    '23514', null, 'a profile failure propagates to the auth.users insert');
 
 select is(
     (select count(*)::int from auth.users where id = '66666666-cccc-4ccc-8ccc-cccccccccccc'),
@@ -255,7 +284,92 @@ select is(
 );
 
 -- ===========================================================================
--- 6. Privileges: PUBLIC and anon expose nothing
+-- 6. The SECURITY DEFINER boundary: signup as the role GoTrue actually uses
+-- ===========================================================================
+-- The migration exists so that an INSERT into auth.users performed by
+-- supabase_auth_admin still creates a profile. supabase_auth_admin owns the auth
+-- schema and holds nothing on public.profiles. Inserting as postgres (the migration
+-- runner, and the owner of public.profiles) would prove nothing about that boundary,
+-- so this section switches role for the insert itself.
+select ok(
+    pg_has_role(current_user, 'supabase_auth_admin', 'MEMBER'),
+    'the test runner may switch to supabase_auth_admin'
+);
+
+set local role supabase_auth_admin;
+
+select is(
+    current_user::text,
+    'supabase_auth_admin',
+    'the statements below really run as supabase_auth_admin'
+);
+
+select is(
+    has_table_privilege(current_user, 'public.profiles', 'INSERT'),
+    false,
+    'supabase_auth_admin holds no direct INSERT privilege on public.profiles'
+);
+
+select is(
+    has_table_privilege(current_user, 'public.profiles', 'SELECT'),
+    false,
+    'supabase_auth_admin cannot read public.profiles either'
+);
+
+insert into auth.users (instance_id, id, aud, role, email, raw_app_meta_data, raw_user_meta_data)
+values (
+    '00000000-0000-0000-0000-000000000000',
+    '77777777-dddd-4ddd-8ddd-dddddddddddd',
+    'authenticated', 'authenticated', 'definer@example.com',
+    '{"provider":"email"}', '{"display_name":"Definer"}'
+);
+
+reset role;
+
+select is(
+    (select count(*)::int from auth.users where id = '77777777-dddd-4ddd-8ddd-dddddddddddd'),
+    1,
+    'supabase_auth_admin can create the auth user'
+);
+
+select is(
+    (select display_name from public.profiles where id = '77777777-dddd-4ddd-8ddd-dddddddddddd'),
+    'Definer',
+    'the profile is created although the inserting role had no privileges on it'
+);
+
+-- Same boundary, failing path. The constraint is injected by the table owner, before
+-- the role switch, so the failure happens inside the definer's INSERT and must abort
+-- the auth.users insert as well.
+alter table public.profiles
+    add constraint test_force_definer_failure check (false) not valid;
+
+set local role supabase_auth_admin;
+
+select throws_ok(
+    $$ insert into auth.users (instance_id, id, aud, role, email, raw_app_meta_data, raw_user_meta_data)
+       values ('00000000-0000-0000-0000-000000000000', '88888888-eeee-4eee-8eee-eeeeeeeeeeee',
+               'authenticated', 'authenticated', 'definer-atomic@example.com', '{}', '{"display_name":"Atomic"}') $$,
+    '23514', null, 'a profile failure aborts a signup performed by supabase_auth_admin');
+
+reset role;
+
+alter table public.profiles drop constraint test_force_definer_failure;
+
+select is(
+    (select count(*)::int from auth.users where id = '88888888-eeee-4eee-8eee-eeeeeeeeeeee'),
+    0,
+    'the failed signup by supabase_auth_admin leaves no auth.users row'
+);
+
+select is(
+    (select count(*)::int from public.profiles where id = '88888888-eeee-4eee-8eee-eeeeeeeeeeee'),
+    0,
+    'the failed signup by supabase_auth_admin leaves no profile row'
+);
+
+-- ===========================================================================
+-- 7. Privileges: PUBLIC and anon expose nothing
 -- ===========================================================================
 select is(
     (select count(*)::int from information_schema.table_privileges
@@ -314,7 +428,7 @@ select is(has_schema_privilege('anon', 'public', 'CREATE'), false,
     'anon cannot create objects in public');
 
 -- ===========================================================================
--- 7. Policies: select and update only
+-- 8. Policies: select and update only
 -- ===========================================================================
 select is(
     (select count(*)::int from pg_policy
@@ -331,7 +445,7 @@ select is(
 );
 
 -- ===========================================================================
--- 8. RLS as an authenticated user
+-- 9. RLS as an authenticated user
 -- ===========================================================================
 set local request.jwt.claims =
     '{"sub":"aaaaaaaa-1111-4111-8111-111111111111","role":"authenticated"}';
@@ -380,17 +494,18 @@ select is(
 -- anonymous caller must be stopped by privileges.
 set local role anon;
 
-select throws_ok($$ select * from public.profiles $$, '42501',
+select throws_ok(
+    $$ select * from public.profiles $$,
+    '42501', null,
     'anon cannot select profiles even without a filter');
 select throws_ok(
     $$ insert into public.profiles (id, display_name)
        values ('bbbbbbbb-2222-4222-8222-222222222222', 'x') $$,
-    '42501', 'anon cannot insert profiles');
+    '42501', null, 'anon cannot insert profiles');
 select throws_ok(
     $$ update public.profiles set display_name = 'x' $$,
-    '42501', 'anon cannot update profiles');
-select throws_ok($$ delete from public.profiles $$, '42501',
-    'anon cannot delete profiles');
+    '42501', null, 'anon cannot update profiles');
+select throws_ok($$ delete from public.profiles $$, '42501', null, 'anon cannot delete profiles');
 
 reset role;
 
@@ -399,23 +514,25 @@ set local role authenticated;
 select throws_ok(
     $$ insert into public.profiles (id, display_name)
        values ('bbbbbbbb-2222-4222-8222-222222222222', 'x') $$,
-    '42501', 'an authenticated user cannot insert profiles');
-select throws_ok($$ delete from public.profiles $$, '42501',
+    '42501', null, 'an authenticated user cannot insert profiles');
+select throws_ok(
+    $$ delete from public.profiles $$,
+    '42501', null,
     'an authenticated user cannot delete profiles');
 select throws_ok(
     $$ update public.profiles set created_at = now() $$,
-    '42501', 'created_at cannot be written by a client');
+    '42501', null, 'created_at cannot be written by a client');
 select throws_ok(
     $$ update public.profiles set updated_at = now() $$,
-    '42501', 'updated_at cannot be written by a client');
+    '42501', null, 'updated_at cannot be written by a client');
 select throws_ok(
     $$ update public.profiles set id = 'bbbbbbbb-2222-4222-8222-222222222222' $$,
-    '42501', 'the row id cannot be reassigned by a client');
+    '42501', null, 'the row id cannot be reassigned by a client');
 
 reset role;
 
 -- ===========================================================================
--- 9. updated_at is maintained by the database
+-- 10. updated_at is maintained by the database
 -- ===========================================================================
 update public.profiles
    set updated_at = now() - interval '1 day'
@@ -435,7 +552,7 @@ select ok(
 );
 
 -- ===========================================================================
--- 10. Deleting the user removes the profile
+-- 11. Deleting the user removes the profile
 -- ===========================================================================
 delete from auth.users where id = 'bbbbbbbb-2222-4222-8222-222222222222';
 

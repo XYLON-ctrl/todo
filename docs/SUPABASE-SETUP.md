@@ -107,39 +107,153 @@ select count(*) from auth.users u
 
 ### 3c. Database tests (pgTAP)
 
-`supabase/tests/database/profiles_rls_test.sql` is the security gate for this slice: atomicity of
-signup, normalization equivalence, PUBLIC/anon privileges, cross-user access, protected columns,
-`updated_at` maintenance and ownership. It runs inside a transaction and rolls back.
+`supabase/tests/database/profiles_rls_test.sql` is the security gate for this slice: ownership
+and definer equality, trigger atomicity, normalization, `PUBLIC`/`anon` privileges, the
+`SECURITY DEFINER` boundary for the role GoTrue actually uses, cross-user isolation, protected
+columns, `updated_at` maintenance and cascade delete. It runs inside one transaction and rolls
+back, so it leaves no data behind.
+
+#### Prerequisites
+
+- **Docker** (Docker Desktop, Colima, or any daemon reachable on `/var/run/docker.sock`).
+  `supabase start` runs the whole stack in containers.
+- **Supabase CLI** — `supabase --version` (the workflow below was verified with 3.8.0).
+- **Disk and memory** — roughly 4 GB of images; the database container alone asks for ~1 GB of RAM.
+- `psql` is *not* required on the host: everything below can run through `docker exec`.
+
+#### One-time setup (already committed)
+
+The CLI configuration is checked in, so a fresh clone needs no `supabase init`:
+
+| File | Purpose |
+| --- | --- |
+| `supabase/config.jsonc` | project config: ports, Postgres major version 17, auth and API settings |
+| `supabase/.gitignore` | keeps `.temp/` and `.branches/` (CLI state) out of git |
+| `supabase/seed.sql` | intentionally empty; tests create and roll back their own rows |
+
+CLI 3.x generates **`config.jsonc`** (older CLIs generate `config.toml`); both are the same
+non-secret project configuration. Neither may hold a key: secrets go through `env(NAME)`
+substitution, as the committed file does for `OPENAI_API_KEY` and the S3 credentials. Do not
+re-run `supabase init` here — `--force` would replace the committed configuration.
+
+The auth block is still the CLI default (`enable_confirmations = false`), which differs from the
+settings in §2. That does not affect the database tests, but align it with §2 before using the
+local stack for app-level signup or confirmation testing; the stack includes Mailpit on
+`http://127.0.0.1:54324` for the mails.
+
+#### Run the suite
 
 ```bash
-supabase start
+# 1. start the stack (skip containers you do not need to keep the pull small)
+supabase start -x studio,realtime,storage-api,imgproxy,edge-runtime,logflare,vector,supavisor,postgres-meta
+
+# 2. recreate the local database and apply every migration in order
+supabase db reset
+
+# 3. once per fresh local stack: let the pgTAP runner switch to supabase_auth_admin
+docker exec supabase_db_todo psql -U supabase_admin -d postgres \
+  -c "grant supabase_auth_admin to postgres;"
+
+# 4. run every file under supabase/tests/database/
 supabase test db
 ```
 
-pgTAP must be enabled for the local database only (`create extension pgtap with schema
-extensions`, done by the test file); never add it to a production migration.
+Expected result:
+
+```
+/workspace/project/todo/supabase/tests/database/profiles_rls_test.sql .. ok
+All tests successful.
+Files=1, Tests=71,  0 wallclock secs
+Result: PASS
+```
+
+The container name follows the project id, so a project id other than `todo` changes
+`supabase_db_todo`. `docker ps --format '{{.Names}}'` lists the actual name.
+
+`supabase db reset` re-applies the stack's `roles.sql`, which drops that membership: re-run step 3
+after every `reset`. Without it the suite fails loudly at assertion 28
+(`the test runner may switch to supabase_auth_admin`) and then aborts with
+`ERROR: permission denied to set role "supabase_auth_admin"`.
+
+#### Why step 3 exists
+
+Section 6 of the suite exists to prove the boundary the migration is built around, so the INSERT
+into `auth.users` must be *initiated* by `supabase_auth_admin` — not by the table owner. On a
+Supabase stack the pgTAP runner connects as `postgres`, and these were measured on the local
+stack rather than assumed:
+
+| Fact | Value |
+| --- | --- |
+| `postgres` attributes | CREATEROLE, CREATEDB, BYPASSRLS — **not** superuser |
+| `pg_has_role('postgres', 'supabase_auth_admin', 'MEMBER')` | `false` by default |
+| `set role supabase_auth_admin` as `postgres` | `ERROR: permission denied to set role` |
+| `supabase_admin` | superuser; can switch to that role |
+| owner of `auth.users` | `supabase_auth_admin` |
+| `has_table_privilege('supabase_auth_admin', 'public.profiles', 'INSERT' / 'SELECT')` | `false` / `false` |
+
+GoTrue connects as `supabase_auth_admin`, which is exactly why the trigger function has to be
+`SECURITY DEFINER` running as the owner of `public.profiles`. Granting membership is a
+**local test-environment** step: it is not in a migration, not in the app, and never exists on a
+hosted project. If your pgTAP runner is already a superuser (`supabase_admin`), the grant is
+unnecessary — the suite's guard assertion passes either way.
+
+#### Inspecting a failure
+
+- One file only: `supabase test db supabase/tests/database/profiles_rls_test.sql`.
+- The full TAP stream (each assertion with its number and description):
+
+  ```bash
+  docker exec -i supabase_db_todo psql -U postgres -d postgres -v ON_ERROR_STOP=1 -f - \
+    < supabase/tests/database/profiles_rls_test.sql
+  ```
+
+- `# Failed test 34: "a profile failure aborts a signup performed by supabase_auth_admin"` names
+  the property that broke; `planned 71 but ran 28` means the file aborted early (usually a hard
+  SQL error such as the missing role membership).
+- Container logs: `docker logs supabase_db_todo`, `supabase status`.
+- `supabase stop` tears the stack down; `supabase stop --no-backup` also discards the volume.
+
+#### Never apply this migration blindly to a shared project
+
+The migration is deterministic and deliberately **not rerunnable**: a conflicting object aborts it
+instead of being silently kept. Before pointing it at any project that may already hold data:
+
+```sql
+select to_regclass('public.profiles')      as profiles_table,
+       to_regprocedure('public.handle_new_user()') as trigger_function,
+       (select count(*) from auth.users)   as existing_users;
+```
+
+- Non-null table or function → do not run the migration; write a follow-up migration that adopts
+  the existing objects instead.
+- Non-zero `existing_users` → the backfill will create one profile per user, which is the intended
+  behaviour, but check the result with the invariant query in 3b (it must return 0).
+- Rehearse on the local stack first (`supabase db reset` applies the migration to a throwaway
+  database), then apply with `supabase db push`.
+- The test suite injects a temporary `check (false)` constraint and creates a `pgtap` extension
+  inside its transaction. Run it only against the local stack or a disposable database — never
+  against a project real users depend on.
+
+#### Three different kinds of verification
+
+Keep these apart when reading any status report; they prove different things.
+
+| Tier | Command | What it proves | Status for this slice |
+| --- | --- | --- | --- |
+| Custom PostgreSQL harness | ad-hoc: PostgreSQL 17 binaries + stub `auth` schema + pgTAP assertion shims | the SQL logic and privilege model on a plain PostgreSQL server | passed on the 62-assertion revision (before section 6 existed); the current 71-assertion file has **not** been re-run under it |
+| Real pgTAP on the local Supabase stack | the four steps above | everything above **plus** real pgTAP semantics, the real `auth` schema, real roles, and `set role supabase_auth_admin` | **PASS — 71/71**, 2026-12-25, CLI 3.8.0, Supabase Postgres 17.12 (`postgres:17.12.0.012`), GoTrue v2.200.0 |
+| Live hosted project | `supabase link` + `supabase db push`, then the queries in 3b | the platform: pgbouncer, PostgREST, GoTrue against the deployed schema | **not performed** — no project credentials in this environment, and pgTAP is not installed on hosted instances, so `supabase test db --remote` cannot replace the local run |
+
+Two defects were found only by the real run, which is why it is the gate: the suite's blanket
+`grant execute on all functions in schema extensions` fails on a Supabase stack (that schema also
+holds platform functions owned by `supabase_admin`), and `throws_ok(sql, '23514', 'description')`
+is `(sql, errcode, errmsg)` in real pgTAP, so the description was being matched as an error
+message. Both are fixed; see `docs/PHASE1-AUTH.md`.
 
 `supabase/tests/static/check_migration.sh` re-checks the migration text (revokes present,
-`INSERT`/`DELETE` absent, deterministic DDL, one normalization path). It is **supplementary**:
-greps cannot prove a policy is correct, so passing it is not a substitute for 3c.
-
-**Verification status:** the Android sandbox has no `supabase` CLI and no Docker daemon, so
-`supabase test db` cannot run in it. The migration and this suite were instead executed against
-a real PostgreSQL 17.12 with a stand-in for the Supabase objects (`auth.users`, `auth.uid()`,
-the API roles, a non-superuser `postgres` owner) and pgTAP's `plan`/`is`/`ok`/`throws_ok`/
-`finish` replaced by a local shim:
-
-- the migration applies cleanly as a non-superuser `postgres`, including the ownership
-  assertion in step 6;
-- all 62 assertions pass;
-- six deliberate regressions are caught (INSERT grant, permissive select policy, forced RLS,
-  dropped `updated_at` trigger, table-wide UPDATE grant, EXECUTE on the normalization function),
-  so the suite is not vacuous;
-- the backfill produces one normalized profile per pre-existing user.
-
-Still required before merge: the authoritative `supabase start && supabase test db` run against
-the linked development project, recorded in the pull request. The stub harness matched Supabase's
-role layout but cannot prove behaviour of the real platform (pgbouncer, PostgREST, GoTrue).
+`INSERT`/`DELETE` absent, deterministic DDL, one normalization path) and that the pgTAP file still
+covers each approved case. It is **supplementary**: greps cannot prove a policy is correct, and
+passing it is not a substitute for the pgTAP run.
 
 ## 4. Point the app at the project
 

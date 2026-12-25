@@ -1,0 +1,4 @@
+-- Intentionally empty.
+--
+-- Local fixtures for manual exploration belong here. Automated tests must create and
+-- roll back their own data (see tests/database/), so nothing is seeded by default.

@@ -130,11 +130,17 @@ Useful commands:
   backfill call it. Do not inline a second copy of the trim/control-character/60-char logic.
 - Ownership, RLS and privileges cannot be verified from JVM tests. `supabase test db` (pgTAP,
   `supabase/tests/database/`) is the gate; `supabase/tests/static/check_migration.sh` only checks
-  the migration text. This sandbox has no `supabase` CLI, no `psql` and no Docker daemon. A stub
-  harness can be improvised (extracted PostgreSQL binaries, a stand-in `auth` schema and a shim
-  for pgTAP's `plan`/`is`/`ok`/`throws_ok`/`finish`) and it does catch real defects, but it
-  cannot prove platform behaviour: the authoritative run against the development project must be
-  recorded in the pull request.
+  the migration text.
+- Docker and the Supabase CLI are available in this sandbox, so the gate is runnable here:
+  `/tmp/sbcli/supabase start`, `supabase db reset`, then
+  `docker exec supabase_db_todo psql -U supabase_admin -d postgres -c "grant supabase_auth_admin to postgres;"`
+  and `supabase test db`. The grant is required because the pgTAP runner connects as `postgres`,
+  which is not a member of `supabase_auth_admin`, and `db reset` drops it again.
+- A stub harness (PostgreSQL binaries, a stand-in `auth` schema, pgTAP shims) is still useful when
+  Docker is missing, but it does not validate pgTAP semantics: the real run caught a blanket
+  `grant execute on all functions` that fails on Supabase's shared `extensions` schema and a
+  `throws_ok` arity where the description was matched as an error message. Do not treat harness
+  output as the gate.
 - PostgREST client notes: `core:auth` installs `Postgrest` with `requireValidSession = true`, so a
   missing session fails locally instead of being sent with the anon key. The SDK's default
   serializer is already `KotlinXSerializer(Json { ignoreUnknownKeys = true })` — do not add a

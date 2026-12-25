@@ -62,6 +62,19 @@ todo.supabase.prod.anonKey=
 Without credentials the app builds and runs in unconfigured mode. See
 [docs/SUPABASE-SETUP.md](docs/SUPABASE-SETUP.md).
 
+The database tests run against a local Supabase stack (Docker and the Supabase CLI required):
+
+```bash
+supabase start
+supabase db reset
+# once per fresh stack: the pgTAP runner is not a member of supabase_auth_admin by default
+docker exec supabase_db_todo psql -U supabase_admin -d postgres -c "grant supabase_auth_admin to postgres;"
+supabase test db
+```
+
+Prerequisites, failure inspection and the difference between harness, local and hosted runs are
+in [docs/SUPABASE-SETUP.md](docs/SUPABASE-SETUP.md) §3c.
+
 `local.properties` and `~/.gradle/gradle.properties` are git-ignored.
 
 ## Phase status
